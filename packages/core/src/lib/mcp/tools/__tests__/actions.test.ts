@@ -39,6 +39,11 @@ describe("focus_list_actions", () => {
 		expect(mockGetActions.mock.calls[0][0].isRead).toBe(false);
 	});
 
+	it("filters by the habit entity type", async () => {
+		await listActions.handler({ entityType: "habit" }, context);
+		expect(mockGetActions.mock.calls[0][0].entityType).toBe("habit");
+	});
+
 	it("documents includeOwn in the description", () => {
 		expect(listActions.description).toContain("includeOwn");
 	});

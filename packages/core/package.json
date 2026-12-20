@@ -9,6 +9,7 @@
 		"./seed": "./src/db/seed.ts",
 		"./storage": "./src/lib/storage.ts",
 		"./actions": "./src/lib/actions.ts",
+		"./habits": "./src/lib/habits.ts",
 		"./crypto": "./src/lib/crypto.ts",
 		"./rate-limit": "./src/lib/rate-limit.ts",
 		"./auth": "./src/lib/auth.ts",

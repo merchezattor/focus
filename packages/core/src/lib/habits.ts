@@ -1,0 +1,230 @@
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { getDb } from "../db";
+import { goals, habitFreezePeriods, habits } from "../db/schema";
+import type { CreateHabitInput, Habit, UpdateHabitInput } from "../types/habit";
+import { type ActorType, logAction } from "./actions";
+import { freezeTransition } from "./freeze-periods";
+
+type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+export class HabitNotFoundError extends Error {
+	constructor() {
+		super("Habit not found");
+		this.name = "HabitNotFoundError";
+	}
+}
+
+export class GoalNotFoundError extends Error {
+	constructor() {
+		super("Goal not found");
+		this.name = "GoalNotFoundError";
+	}
+}
+
+function mapDbHabit(h: typeof habits.$inferSelect): Habit {
+	return {
+		id: h.id,
+		title: h.title,
+		description: h.description ?? undefined,
+		emoji: h.emoji,
+		status: h.status,
+		goalId: h.goalId,
+		orderNum: h.orderNum,
+		createdAt: h.createdAt,
+		updatedAt: h.updatedAt,
+	};
+}
+
+/**
+ * The FK only proves a Goal exists. A Habit may only link to the caller's own
+ * Goal, so look it up by id AND owner.
+ */
+async function assertGoalOwned(tx: Tx, goalId: string, userId: string) {
+	const found = await tx
+		.select({ id: goals.id })
+		.from(goals)
+		.where(and(eq(goals.id, goalId), eq(goals.userId, userId)))
+		.limit(1);
+	if (found.length === 0) throw new GoalNotFoundError();
+}
+
+export async function readHabits(userId: string): Promise<Habit[]> {
+	const rows = await getDb()
+		.select()
+		.from(habits)
+		.where(eq(habits.userId, userId))
+		.orderBy(asc(habits.orderNum), asc(habits.createdAt));
+	return rows.map(mapDbHabit);
+}
+
+export async function createHabit(
+	input: CreateHabitInput,
+	userId: string,
+	actorType: ActorType = "user",
+	tokenName?: string,
+): Promise<Habit> {
+	const habit = await getDb().transaction(async (tx) => {
+		if (input.goalId) await assertGoalOwned(tx, input.goalId, userId);
+
+		const [last] = await tx
+			.select({
+				max: sql<number>`coalesce(max(${habits.orderNum}), -1)`,
+			})
+			.from(habits)
+			.where(eq(habits.userId, userId));
+
+		const now = new Date();
+		const [row] = await tx
+			.insert(habits)
+			.values({
+				id: crypto.randomUUID(),
+				userId,
+				title: input.title,
+				description: input.description,
+				emoji: input.emoji,
+				status: "working",
+				goalId: input.goalId ?? null,
+				orderNum: Number(last?.max ?? -1) + 1,
+				createdAt: now,
+				updatedAt: now,
+			})
+			.returning();
+		return mapDbHabit(row);
+	});
+
+	logAction({
+		entityId: habit.id,
+		entityType: "habit",
+		actorId: userId,
+		actorType,
+		actionType: "create",
+		changes: {
+			title: habit.title,
+			emoji: habit.emoji,
+			goalId: habit.goalId,
+		},
+		metadata: { title: habit.title, tokenName },
+		userId,
+	});
+
+	return habit;
+}
+
+export async function updateHabit(
+	id: string,
+	updates: UpdateHabitInput,
+	userId: string,
+	actorType: ActorType = "user",
+	tokenName?: string,
+): Promise<Habit> {
+	const { localDate, ...fields } = updates;
+	if (fields.status !== undefined && localDate === undefined) {
+		throw new Error("localDate is required when status is set");
+	}
+
+	const habit = await getDb().transaction(async (tx) => {
+		const [current] = await tx
+			.select()
+			.from(habits)
+			.where(and(eq(habits.id, id), eq(habits.userId, userId)))
+			.limit(1);
+		if (!current) throw new HabitNotFoundError();
+
+		if (typeof fields.goalId === "string") {
+			await assertGoalOwned(tx, fields.goalId, userId);
+		}
+
+		const dbUpdates: Partial<typeof habits.$inferInsert> = {
+			updatedAt: new Date(),
+		};
+		if (fields.title !== undefined) dbUpdates.title = fields.title;
+		if (fields.emoji !== undefined) dbUpdates.emoji = fields.emoji;
+		if (fields.description !== undefined)
+			dbUpdates.description = fields.description;
+		if (fields.goalId !== undefined) dbUpdates.goalId = fields.goalId;
+		if (fields.status !== undefined) dbUpdates.status = fields.status;
+
+		const [row] = await tx
+			.update(habits)
+			.set(dbUpdates)
+			.where(and(eq(habits.id, id), eq(habits.userId, userId)))
+			.returning();
+
+		// Freeze period dates are the user's local dates from the client. The
+		// server clock is never used for them.
+		const transition = freezeTransition(current.status, fields.status);
+		if (transition === "start" && localDate !== undefined) {
+			await tx.insert(habitFreezePeriods).values({
+				id: crypto.randomUUID(),
+				habitId: id,
+				userId,
+				startDate: localDate,
+				endDate: null,
+			});
+		} else if (transition === "end" && localDate !== undefined) {
+			const [open] = await tx
+				.select()
+				.from(habitFreezePeriods)
+				.where(
+					and(
+						eq(habitFreezePeriods.habitId, id),
+						eq(habitFreezePeriods.userId, userId),
+						isNull(habitFreezePeriods.endDate),
+					),
+				)
+				.limit(1);
+			if (open) {
+				// A device timezone change can put today before the start date.
+				const endDate = localDate < open.startDate ? open.startDate : localDate;
+				await tx
+					.update(habitFreezePeriods)
+					.set({ endDate })
+					.where(
+						and(
+							eq(habitFreezePeriods.id, open.id),
+							eq(habitFreezePeriods.userId, userId),
+						),
+					);
+			}
+		}
+
+		return mapDbHabit(row);
+	});
+
+	logAction({
+		entityId: id,
+		entityType: "habit",
+		actorId: userId,
+		actorType,
+		actionType: "update",
+		changes: fields,
+		metadata: { title: habit.title, tokenName },
+		userId,
+	});
+
+	return habit;
+}
+
+/** Hard delete. The FK cascade removes the Habit's Freeze periods. */
+export async function deleteHabit(
+	id: string,
+	userId: string,
+	actorType: ActorType = "user",
+	tokenName?: string,
+): Promise<void> {
+	const deleted = await getDb()
+		.delete(habits)
+		.where(and(eq(habits.id, id), eq(habits.userId, userId)))
+		.returning({ title: habits.title });
+	if (deleted.length === 0) throw new HabitNotFoundError();
+
+	logAction({
+		entityId: id,
+		entityType: "habit",
+		actorId: userId,
+		actorType,
+		actionType: "delete",
+		metadata: { title: deleted[0].title, tokenName },
+		userId,
+	});
+}

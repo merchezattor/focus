@@ -42,6 +42,21 @@ describe("AppSidebar", () => {
 		);
 	});
 
+	it("links the Habits menu item to the habits page", () => {
+		renderSidebar(
+			<AppSidebar
+				projects={[]}
+				user={{ name: "Test User", email: "test@example.com" }}
+				counts={{ backlogCount: 0, todayCount: 0, eventsCount: 0 }}
+			/>,
+		);
+
+		expect(screen.getByRole("link", { name: "Habits" })).toHaveAttribute(
+			"href",
+			"/habits",
+		);
+	});
+
 	it("keeps the Current Projects section and project links", () => {
 		const project = createProject({
 			id: "project-1",

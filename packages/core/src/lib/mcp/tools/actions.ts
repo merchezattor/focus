@@ -11,7 +11,7 @@ const listActionsSchema = z.object({
 			'Filter by who performed the action. "user"=human user, "agent"=AI agent.',
 		),
 	entityType: z
-		.enum(["task", "project", "goal", "milestone"])
+		.enum(["task", "project", "goal", "milestone", "habit"])
 		.optional()
 		.describe("Filter by the type of entity the action was performed on."),
 	entityId: z

@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { ProjectStat } from "@/lib/storage";
-import type { Goal, Milestone, Project, Task } from "@/types";
+import type { Goal, Habit, Milestone, Project, Task } from "@/types";
 import { apiGet } from "./api";
 
 export interface TaskCounts {
@@ -42,6 +42,13 @@ export const goalsQuery = () =>
 	queryOptions({
 		queryKey: ["goals"],
 		queryFn: () => apiGet<{ goals: Goal[] }>("/api/goals").then((d) => d.goals),
+	});
+
+export const habitsQuery = () =>
+	queryOptions({
+		queryKey: ["habits"],
+		queryFn: () =>
+			apiGet<{ habits: Habit[] }>("/api/habits").then((d) => d.habits),
 	});
 
 export const milestonesQuery = () =>

@@ -119,6 +119,8 @@ export function ActionItem({ action }: ActionItemProps) {
 			href = `/project/${action.entityId}`;
 		} else if (action.entityType === "goal") {
 			href = "/goals";
+		} else if (action.entityType === "habit") {
+			href = "/habits";
 		} else if (action.entityType === "task") {
 			href = `/?taskId=${action.entityId}`;
 		}

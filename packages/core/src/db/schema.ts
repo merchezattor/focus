@@ -1,5 +1,8 @@
+import { sql } from "drizzle-orm";
 import {
 	boolean,
+	check,
+	date,
 	index,
 	integer,
 	jsonb,
@@ -7,6 +10,7 @@ import {
 	pgTable,
 	text,
 	timestamp,
+	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -79,6 +83,12 @@ export const projectStatusEnum = pgEnum("project_status", [
 	"frozen",
 ]);
 
+export const habitStatusEnum = pgEnum("habit_status", [
+	"working",
+	"frozen",
+	"archived",
+]);
+
 export const projectKindEnum = pgEnum("project_kind", ["project", "group"]);
 
 export const actionTypeEnum = pgEnum("action_type", [
@@ -98,6 +108,7 @@ export const entityTypeEnum = pgEnum("entity_type", [
 	"project",
 	"goal",
 	"milestone",
+	"habit",
 ]);
 
 export const actorTypeEnum = pgEnum("actor_type", ["user", "agent", "system"]);
@@ -141,6 +152,60 @@ export const projects = pgTable(
 		userId: text("user_id").references(() => user.id),
 	},
 	(table) => [index("projects_user_id_idx").on(table.userId)],
+);
+
+export const habits = pgTable(
+	"habits",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		title: text("title").notNull(),
+		description: text("description"),
+		emoji: text("emoji").notNull(),
+		status: habitStatusEnum("status").default("working").notNull(),
+		goalId: text("goal_id").references(() => goals.id, {
+			onDelete: "set null",
+		}),
+		orderNum: integer("order_num").default(0).notNull(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+		updatedAt: timestamp("updated_at").defaultNow().notNull(),
+	},
+	(table) => [
+		index("habits_user_id_order_num_idx").on(table.userId, table.orderNum),
+	],
+);
+
+// Dates are the user's local calendar dates (YYYY-MM-DD), sent by the client.
+// A NULL end_date means the Habit is still Frozen. See ADR 0006.
+export const habitFreezePeriods = pgTable(
+	"habit_freeze_periods",
+	{
+		id: text("id").primaryKey(),
+		habitId: text("habit_id")
+			.notNull()
+			.references(() => habits.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		startDate: date("start_date", { mode: "string" }).notNull(),
+		endDate: date("end_date", { mode: "string" }),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(table) => [
+		index("habit_freeze_periods_habit_id_start_date_idx").on(
+			table.habitId,
+			table.startDate,
+		),
+		uniqueIndex("habit_freeze_periods_one_open_idx")
+			.on(table.habitId)
+			.where(sql`${table.endDate} is null`),
+		check(
+			"habit_freeze_periods_dates_check",
+			sql`${table.endDate} is null or ${table.endDate} >= ${table.startDate}`,
+		),
+	],
 );
 
 export const tasks = pgTable(

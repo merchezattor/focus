@@ -1,0 +1,79 @@
+import { getTableName, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+
+/**
+ * A fake drizzle db that records every query instead of running it, so tests
+ * can assert on the real SQL conditions (which table, which WHERE, which
+ * params) without a database. Each awaited query consumes the next entry of
+ * `results`, in order.
+ */
+export interface RecordedQuery {
+	op: "select" | "insert" | "update" | "delete";
+	table: string;
+	values?: unknown;
+	/** Rendered WHERE clause, e.g. `("habits"."id" = $1 and "habits"."user_id" = $2)`. */
+	where?: string;
+	params?: unknown[];
+}
+
+const dialect = new PgDialect();
+
+export function createRecordingDb(results: unknown[] = []) {
+	const queries: RecordedQuery[] = [];
+	const queue = [...results];
+
+	function builder(op: RecordedQuery["op"], initialTable?: unknown) {
+		const record: RecordedQuery = {
+			op,
+			table: initialTable ? getTableName(initialTable as never) : "",
+		};
+		const chain: Record<string, unknown> = {};
+		const self = () => chain;
+		chain.from = (table: unknown) => {
+			record.table = getTableName(table as never);
+			return chain;
+		};
+		chain.values = (values: unknown) => {
+			record.values = values;
+			return chain;
+		};
+		chain.set = (values: unknown) => {
+			record.values = values;
+			return chain;
+		};
+		chain.where = (cond: SQL | undefined) => {
+			if (cond) {
+				const q = dialect.sqlToQuery(cond);
+				record.where = q.sql;
+				record.params = q.params;
+			}
+			return chain;
+		};
+		chain.orderBy = self;
+		chain.limit = self;
+		chain.returning = self;
+		// biome-ignore lint/suspicious/noThenProperty: drizzle query builders are thenables; the fake must be awaitable the same way
+		chain.then = (
+			resolve: (v: unknown) => unknown,
+			reject: (e: unknown) => unknown,
+		) => {
+			queries.push(record);
+			try {
+				return Promise.resolve(queue.shift() ?? []).then(resolve, reject);
+			} catch (e) {
+				return Promise.reject(e).then(resolve, reject);
+			}
+		};
+		return chain;
+	}
+
+	const db = {
+		select: () => builder("select"),
+		insert: (table: unknown) => builder("insert", table),
+		update: (table: unknown) => builder("update", table),
+		delete: (table: unknown) => builder("delete", table),
+		transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb(db),
+	};
+
+	return { db, queries };
+}
