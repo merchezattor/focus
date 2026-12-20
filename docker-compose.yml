@@ -7,6 +7,9 @@
 # Three services on one origin: Caddy (web) serves the SPA and reverse-proxies
 # /api to the Hono API, which migrates the database on startup once it's healthy.
 #
+# Our own instance is deployed by Komodo instead (ADR 0005): never `up` it from a checkout
+# on that host.
+#
 # Only `web` is published, and only on loopback. Put a reverse proxy (Tailscale
 # Serve, Caddy, nginx) in front of it for remote access — never widen APP_BIND.
 
@@ -14,6 +17,8 @@ services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    # Optional systemd slice that caps the stack. Unset is Docker's default.
+    cgroup_parent: ${CGROUP_PARENT:-}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-focus}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -41,6 +46,7 @@ services:
       dockerfile: Dockerfile
       target: api
     restart: unless-stopped
+    cgroup_parent: ${CGROUP_PARENT:-}
     depends_on:
       db:
         condition: service_healthy
@@ -80,6 +86,7 @@ services:
       dockerfile: Dockerfile
       target: web
     restart: unless-stopped
+    cgroup_parent: ${CGROUP_PARENT:-}
     depends_on:
       api:
         # Wait for migrations, so Caddy never proxies to a dead upstream.
