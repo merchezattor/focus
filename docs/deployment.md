@@ -4,6 +4,52 @@ Focus self-hosts as three containers on one host: PostgreSQL, the Hono API, and
 Caddy serving the React SPA. Everything is built from source in this repo — there
 is no registry image and no PaaS involved.
 
+Our own instance is deployed by Komodo: see [Our instance](#our-instance-komodo). The
+other sections cover running Focus with plain Docker Compose, and how it works.
+
+## Our instance (Komodo)
+
+Komodo clones `main` and runs `docker-compose.yml` as the stack and Compose project
+`focus`. [ADR 0005](adr/0005-deploy-through-komodo.md) records why.
+
+| What | Where |
+|---|---|
+| Secrets | Komodo Variables `FOCUS_POSTGRES_PASSWORD` and `FOCUS_BETTER_AUTH_SECRET`; only a Komodo admin can change them |
+| Settings | The stack's environment in Komodo |
+| Data | Named volume `focus_pgdata` |
+| Backups | `~/backups/focus/focus-<UTC time>.dump` plus `.sha256`, on the same disk |
+
+To update, merge to `main`, then run this on the host from any checkout:
+
+```bash
+pnpm komodo:deploy
+```
+
+It dumps the database, asks Komodo to build and deploy, and waits for the result. It
+uses the Komodo key in `~/.config/komodo/agent-claude.env`; set `KOMODO_ENV_FILE` for
+another. A deploy started in Komodo itself takes no dump, so run `pnpm db:backup`
+first when the change has a migration.
+
+To roll back:
+
+1. If the update ran a migration, stop `web` and `api` in Komodo and restore the dump
+   taken before it. Never run older code against a newer schema.
+
+   ```bash
+   docker exec -i focus-db-1 pg_restore -U focus -d focus --clean --if-exists --single-transaction < <file>.dump
+   ```
+
+2. In Komodo, set the stack's commit to the previous one and deploy. Clear it once
+   `main` is fixed.
+
+On that host:
+
+- Do not run `docker compose up`, `down` or `stop` in a checkout. It acts on the
+  deployed project.
+- Do not delete the volume `focus_pgdata`, or destroy the stack with its volumes.
+- Keep `auto_pull` off in the stack, or a deploy can replace the Postgres image and
+  restart the database.
+
 ## Architecture
 
 ```
@@ -77,6 +123,7 @@ Set at minimum:
   turns on `Secure` cookies automatically; an `http://` one leaves them off so
   plain-LAN access still works.
 - `APP_PORT` / `APP_BIND` — host port and interface. Keep the bind on loopback.
+- `CGROUP_PARENT` — optional systemd slice that caps what the stack may use.
 
 ```bash
 # 2. Build and start
