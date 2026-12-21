@@ -5,3 +5,9 @@ pre-commit:
       glob: "*.{js,ts,cjs,mjs,d.cts,d.mts,jsx,tsx,json,jsonc,css}"
       run: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
+
+# A commit needs a body that says why (CODING_STANDARDS.md, "Commits and pull requests").
+commit-msg:
+  commands:
+    body:
+      run: node scripts/commit-msg.mjs {1}
