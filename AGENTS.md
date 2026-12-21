@@ -9,9 +9,11 @@ this command, and its `ci-ok` job says whether CI passed.
 run the parts. `pnpm test:e2e` runs the browser journeys against a running stack and is not part
 of `pnpm check`.
 
-The pre-commit hook (Lefthook) runs Biome on the staged files. A failing hook or check is fixed at
-its cause. Every check stays, at its strength: never skip, delete or loosen one, and never commit
-with `--no-verify`.
+The pre-commit hook (Lefthook) runs Biome on the staged files. The commit-msg hook
+(`scripts/commit-msg.mjs`) refuses a commit message without a body, because the body says why
+(`CODING_STANDARDS.md`): trailers alone are not a body, and git's merge, `fixup!` and `squash!`
+commits pass. A failing hook or check is fixed at its cause. Every check stays, at its strength:
+never skip, delete or loosen one, and never commit with `--no-verify`.
 
 ## Escalating
 
