@@ -371,23 +371,48 @@ describe("habits storage", () => {
 
 	describe("deleteHabit", () => {
 		it("deletes only the caller's Habit; periods go with it via FK cascade", async () => {
-			const queries = useDb([[{ title: "Meditate" }]]);
+			const queries = useDb([[{ title: "Meditate" }], [], []]);
 			await deleteHabit(HABIT_ID, USER);
-			expect(ops(queries)).toEqual(["delete habits"]);
-			expectScopedToUser(queries[0]);
-			expect(queries[0].params).toContain(HABIT_ID);
+			expect(ops(queries)).toEqual([
+				"select habits",
+				"delete habit_check_ins",
+				"delete habits",
+			]);
+			for (const q of queries) {
+				expectScopedToUser(q);
+				expect(q.params).toContain(HABIT_ID);
+			}
 		});
 
-		it("throws HabitNotFoundError and logs nothing for a missing or foreign Habit", async () => {
-			useDb([[]]);
+		it("removes the Habit's Check-ins and reports how many", async () => {
+			const queries = useDb([
+				[{ title: "Meditate" }],
+				[{ id: "c1" }, { id: "c2" }, { id: "c3" }],
+				[],
+			]);
+			const result = await deleteHabit(HABIT_ID, USER);
+			expect(result).toEqual({ checkInsRemoved: 3 });
+			expect(queries[1].where).toContain('"habit_check_ins"."habit_id" = $');
+		});
+
+		it("reports zero when the Habit had no Check-ins", async () => {
+			useDb([[{ title: "Meditate" }], [], []]);
+			expect(await deleteHabit(HABIT_ID, USER)).toEqual({
+				checkInsRemoved: 0,
+			});
+		});
+
+		it("throws HabitNotFoundError and logs nothing for a missing or foreign Habit, deleting nothing", async () => {
+			const queries = useDb([[]]);
 			await expect(deleteHabit(HABIT_ID, USER)).rejects.toBeInstanceOf(
 				HabitNotFoundError,
 			);
+			expect(ops(queries)).toEqual(["select habits"]);
 			expect(logAction).not.toHaveBeenCalled();
 		});
 
-		it("logs a habit delete with the actor", async () => {
-			useDb([[{ title: "Meditate" }]]);
+		it("logs a habit delete with the actor and the Check-ins removed", async () => {
+			useDb([[{ title: "Meditate" }], [{ id: "c1" }], []]);
 			await deleteHabit(HABIT_ID, USER, "agent", "claude");
 			expect(logAction).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -395,6 +420,7 @@ describe("habits storage", () => {
 					entityType: "habit",
 					actionType: "delete",
 					actorType: "agent",
+					changes: { checkInsRemoved: 1 },
 					metadata: { title: "Meditate", tokenName: "claude" },
 					userId: USER,
 				}),

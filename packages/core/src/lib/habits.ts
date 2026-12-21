@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { goals, habitFreezePeriods, habits } from "../db/schema";
+import { goals, habitCheckIns, habitFreezePeriods, habits } from "../db/schema";
 import type { CreateHabitInput, Habit, UpdateHabitInput } from "../types/habit";
 import { type ActorType, logAction } from "./actions";
 import { freezeTransition } from "./freeze-periods";
@@ -205,18 +205,36 @@ export async function updateHabit(
 	return habit;
 }
 
-/** Hard delete. The FK cascade removes the Habit's Freeze periods and Check-ins. */
+/**
+ * Hard delete. The Habit's Check-ins are deleted first, in the same
+ * transaction, so the count can be reported; the FK cascade removes its Freeze
+ * periods.
+ */
 export async function deleteHabit(
 	id: string,
 	userId: string,
 	actorType: ActorType = "user",
 	tokenName?: string,
-): Promise<void> {
-	const deleted = await getDb()
-		.delete(habits)
-		.where(and(eq(habits.id, id), eq(habits.userId, userId)))
-		.returning({ title: habits.title });
-	if (deleted.length === 0) throw new HabitNotFoundError();
+): Promise<{ checkInsRemoved: number }> {
+	const { title, checkInsRemoved } = await getDb().transaction(async (tx) => {
+		const [habit] = await tx
+			.select({ title: habits.title })
+			.from(habits)
+			.where(and(eq(habits.id, id), eq(habits.userId, userId)))
+			.limit(1);
+		if (!habit) throw new HabitNotFoundError();
+
+		const removed = await tx
+			.delete(habitCheckIns)
+			.where(
+				and(eq(habitCheckIns.habitId, id), eq(habitCheckIns.userId, userId)),
+			)
+			.returning({ id: habitCheckIns.id });
+		await tx
+			.delete(habits)
+			.where(and(eq(habits.id, id), eq(habits.userId, userId)));
+		return { title: habit.title, checkInsRemoved: removed.length };
+	});
 
 	logAction({
 		entityId: id,
@@ -224,7 +242,10 @@ export async function deleteHabit(
 		actorId: userId,
 		actorType,
 		actionType: "delete",
-		metadata: { title: deleted[0].title, tokenName },
+		changes: { checkInsRemoved },
+		metadata: { title, tokenName },
 		userId,
 	});
+
+	return { checkInsRemoved };
 }

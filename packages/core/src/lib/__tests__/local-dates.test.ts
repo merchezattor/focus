@@ -4,7 +4,38 @@ import {
 	daySpan,
 	isAfterToday,
 	MAX_CHECK_IN_RANGE_DAYS,
+	userToday,
 } from "../local-dates";
+
+describe("userToday", () => {
+	// 03:00 on Dec 22 in Bangkok (UTC+7), still Dec 21 in UTC.
+	const instant = new Date("2026-12-21T20:00:00Z");
+
+	it("userToday gives the calendar date in the given timezone", () => {
+		expect(userToday(instant, "Asia/Bangkok")).toBe("2026-12-22");
+		expect(userToday(instant, "UTC")).toBe("2026-12-21");
+	});
+
+	it("userToday honours a non-default timezone", () => {
+		expect(userToday(instant, "America/New_York")).toBe("2026-12-21");
+		expect(
+			userToday(new Date("2026-12-21T02:00:00Z"), "America/New_York"),
+		).toBe("2026-12-20");
+	});
+
+	it("rolls over at local midnight, not UTC midnight", () => {
+		expect(userToday(new Date("2026-12-21T16:59:59Z"), "Asia/Bangkok")).toBe(
+			"2026-12-21",
+		);
+		expect(userToday(new Date("2026-12-21T17:00:00Z"), "Asia/Bangkok")).toBe(
+			"2026-12-22",
+		);
+	});
+
+	it("throws for an unknown timezone", () => {
+		expect(() => userToday(instant, "Mars/Olympus")).toThrow(RangeError);
+	});
+});
 
 describe("isAfterToday", () => {
 	it("is false for today itself", () => {
