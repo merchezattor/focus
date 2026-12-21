@@ -71,10 +71,11 @@ export function HabitChips({ habits, streaks }: HabitChipsProps) {
 				? await fetch("/api/habits/check-ins", {
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ habitId: habit.id, date }),
+						// Today's own date is also `today`: the server refuses dates after it.
+						body: JSON.stringify({ habitId: habit.id, date, today: date }),
 					})
 				: await fetch(
-						`/api/habits/check-ins?habitId=${encodeURIComponent(habit.id)}&date=${date}`,
+						`/api/habits/check-ins?habitId=${encodeURIComponent(habit.id)}&date=${date}&today=${date}`,
 						{ method: "DELETE" },
 					);
 			if (!res.ok) throw new Error("Check-in request failed");

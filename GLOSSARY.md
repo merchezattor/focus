@@ -44,6 +44,9 @@ A daily practice you track. It has a title, an emoji and a status, and can sit u
 A mark that a Habit was practised on one local date.
 _Avoid_: Done, Complete (those are task and project statuses)
 
+**Backfill**
+Making a Check-in for a past local date, to fix history. Any past date is allowed, also one before the Habit was created or inside a Freeze period. A date after today never is.
+
 **Streak**
 The number of consecutive days with a Check-in, ending yesterday or today. Frozen days are skipped; a missed Working day resets it.
 

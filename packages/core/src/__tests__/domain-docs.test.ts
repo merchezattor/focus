@@ -12,6 +12,7 @@ describe("GLOSSARY.md (habits)", () => {
 	it.each([
 		"Habit",
 		"Check-in",
+		"Backfill",
 		"Streak",
 		"Longest streak",
 		"Freeze period",

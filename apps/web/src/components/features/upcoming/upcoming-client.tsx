@@ -1,10 +1,12 @@
 "use client";
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { useSetAtom } from "jotai";
 import { Check, Flag, Trash } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { EditTaskDialog } from "@/components/features/tasks/EditTaskDialog";
 import {
 	CalendarBody,
@@ -17,6 +19,8 @@ import {
 	CalendarProvider,
 	CalendarYearPicker,
 	type Feature,
+	useCalendarMonth,
+	useCalendarYear,
 } from "@/components/ui/calendar-full";
 import {
 	ContextMenu,
@@ -31,21 +35,97 @@ import {
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { milestoneToEditAtom } from "@/lib/atoms";
+import { toLocalDateString } from "@/lib/local-date";
 import { PRIORITY_BG_CLASSES, PRIORITY_COLORS } from "@/lib/priority-colors";
-import type { Milestone, Project, Task } from "@/types";
+import { HABITS_QUERY_KEY, habitCheckInsQuery } from "@/lib/queries";
+import type { Habit, HabitCheckIn, Milestone, Project, Task } from "@/types";
+import { HabitDayPicker } from "./HabitDayPicker";
+
+const NO_HABITS: ReadonlySet<string> = new Set();
+
+/** `checkIns` with the Check-in of `habitId` on `date` present or absent. */
+function withCheckIn(
+	checkIns: HabitCheckIn[] | undefined,
+	habitId: string,
+	date: string,
+	present: boolean,
+): HabitCheckIn[] {
+	const others = (checkIns ?? []).filter(
+		(c) => !(c.habitId === habitId && c.date === date),
+	);
+	return present ? [...others, { habitId, date }] : others;
+}
 
 export function UpcomingClient({
 	tasks,
 	projects,
 	milestones,
+	habits,
 }: {
 	tasks: Task[];
 	projects: Project[];
 	milestones: Milestone[];
+	habits: Habit[];
 }) {
 	const router = useRouter();
+	const queryClient = useQueryClient();
 	const [editingTask, setEditingTask] = useState<Task | null>(null);
 	const setMilestoneToEdit = useSetAtom(milestoneToEditAtom);
+
+	// Check-ins are read for the visible month only.
+	const [month] = useCalendarMonth();
+	const [year] = useCalendarYear();
+	const rangeStart = toLocalDateString(new Date(year, month, 1));
+	const rangeEnd = toLocalDateString(new Date(year, month + 1, 0));
+	const checkInsQuery = habitCheckInsQuery(rangeStart, rangeEnd);
+	const { data: checkIns } = useQuery(checkInsQuery);
+
+	const checkedByDate = useMemo(() => {
+		const byDate = new Map<string, Set<string>>();
+		for (const { habitId, date } of checkIns ?? []) {
+			const ids = byDate.get(date) ?? new Set<string>();
+			ids.add(habitId);
+			byDate.set(date, ids);
+		}
+		return byDate;
+	}, [checkIns]);
+
+	const toggleCheckIn = async (
+		habit: Habit,
+		date: string,
+		today: string,
+		checking: boolean,
+	) => {
+		const key = checkInsQuery.queryKey;
+		queryClient.setQueryData<HabitCheckIn[]>(key, (old) =>
+			withCheckIn(old, habit.id, date, checking),
+		);
+		try {
+			const res = checking
+				? await fetch("/api/habits/check-ins", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ habitId: habit.id, date, today }),
+					})
+				: await fetch(
+						`/api/habits/check-ins?habitId=${encodeURIComponent(habit.id)}&date=${date}&today=${today}`,
+						{ method: "DELETE" },
+					);
+			if (!res.ok) throw new Error("Check-in request failed");
+		} catch (error) {
+			console.error(error);
+			queryClient.setQueryData<HabitCheckIn[]>(key, (old) =>
+				withCheckIn(old, habit.id, date, !checking),
+			);
+			toast.error(
+				checking ? "Failed to save Check-in" : "Failed to undo Check-in",
+			);
+		} finally {
+			// A Check-in changes the Streaks that Today's chips and the Habits page
+			// show, so refetch every Habit query: Check-ins, Streaks and Habits.
+			void queryClient.invalidateQueries({ queryKey: HABITS_QUERY_KEY });
+		}
+	};
 
 	const features: Feature[] = useMemo(() => {
 		const taskFeatures = tasks
@@ -157,7 +237,19 @@ export function UpcomingClient({
 					<CalendarDatePagination />
 				</CalendarDate>
 				<CalendarHeader />
-				<CalendarBody features={features}>
+				<CalendarBody
+					features={features}
+					renderDay={(date) => (
+						<HabitDayPicker
+							date={date}
+							habits={habits}
+							checkedHabitIds={
+								checkedByDate.get(toLocalDateString(date)) ?? NO_HABITS
+							}
+							onToggle={toggleCheckIn}
+						/>
+					)}
+				>
 					{({ feature }) =>
 						feature.kind === "milestone" ? (
 							<CalendarItem

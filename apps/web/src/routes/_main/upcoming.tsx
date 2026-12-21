@@ -2,7 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { UpcomingClient } from "@/components/features/upcoming/upcoming-client";
 import { SiteHeader } from "@/components/layout/site-header";
-import { milestonesQuery, projectsQuery, tasksQuery } from "@/lib/queries";
+import {
+	habitsQuery,
+	milestonesQuery,
+	projectsQuery,
+	tasksQuery,
+} from "@/lib/queries";
 
 export const Route = createFileRoute("/_main/upcoming")({
 	component: Upcoming,
@@ -12,6 +17,8 @@ function Upcoming() {
 	const tasks = useQuery(tasksQuery());
 	const projects = useQuery(projectsQuery(false));
 	const milestones = useQuery(milestonesQuery());
+	// Not waited for: a failed Habits read must not hide the calendar.
+	const habits = useQuery(habitsQuery());
 
 	return (
 		<>
@@ -24,6 +31,7 @@ function Upcoming() {
 						tasks={tasks.data}
 						projects={projects.data}
 						milestones={milestones.data}
+						habits={habits.data ?? []}
 					/>
 				)}
 			</div>

@@ -35,6 +35,7 @@ const h = vi.hoisted(() => {
 			checkIn: vi.fn(),
 			undoCheckIn: vi.fn(),
 			readHabitStreaks: vi.fn(),
+			readCheckIns: vi.fn(),
 		},
 	};
 });
@@ -57,11 +58,18 @@ vi.mock("@focus/core/habits", async () => {
 	return { ...actual, ...h.habits };
 });
 
-vi.mock("@focus/core/check-ins", () => ({ ...h.checkIns }));
+// Keep the real FutureCheckInDateError; replace only the storage functions.
+vi.mock("@focus/core/check-ins", async () => {
+	const actual = await vi.importActual<typeof import("@focus/core/check-ins")>(
+		"@focus/core/check-ins",
+	);
+	return { ...actual, ...h.checkIns };
+});
 
 const { GoalNotFoundError, HabitNotFoundError } = await import(
 	"@focus/core/habits"
 );
+const { FutureCheckInDateError } = await import("@focus/core/check-ins");
 const { habitsRouter } = await import("../habits");
 const app = new Hono().route("/api/habits", habitsRouter);
 
@@ -89,12 +97,17 @@ describe("Habits API (Hono)", () => {
 			["PUT", { id: HABIT_ID, title: "x" }, "/api/habits"],
 			["DELETE", undefined, `/api/habits?id=${HABIT_ID}`],
 			["GET", undefined, `/api/habits/streaks?today=${TODAY}`],
-			["POST", { habitId: HABIT_ID, date: TODAY }, "/api/habits/check-ins"],
+			[
+				"POST",
+				{ habitId: HABIT_ID, date: TODAY, today: TODAY },
+				"/api/habits/check-ins",
+			],
 			[
 				"DELETE",
 				undefined,
-				`/api/habits/check-ins?habitId=${HABIT_ID}&date=${TODAY}`,
+				`/api/habits/check-ins?habitId=${HABIT_ID}&date=${TODAY}&today=${TODAY}`,
 			],
+			["GET", undefined, "/api/habits/check-ins?from=2026-12-01&to=2026-12-31"],
 		])("%s %#: returns 401 when not authenticated", async (method, body, path) => {
 			h.state.auth = null;
 			const res = await send(method, body, path);
@@ -357,16 +370,52 @@ describe("Habits API (Hono)", () => {
 		});
 	});
 
+	describe("GET /api/habits/check-ins", () => {
+		const get = (query: string) =>
+			send("GET", undefined, `/api/habits/check-ins${query}`);
+
+		it("returns the authenticated user's Check-ins for the date range", async () => {
+			const checkIns = [{ habitId: HABIT_ID, date: "2026-12-02" }];
+			h.checkIns.readCheckIns.mockResolvedValueOnce(checkIns);
+			const res = await get("?from=2026-12-01&to=2026-12-31");
+			expect(res.status).toBe(200);
+			expect(((await res.json()) as any).checkIns).toEqual(checkIns);
+			expect(h.checkIns.readCheckIns).toHaveBeenCalledWith("user-123", {
+				from: "2026-12-01",
+				to: "2026-12-31",
+			});
+		});
+
+		it("accepts a full six-week calendar grid", async () => {
+			h.checkIns.readCheckIns.mockResolvedValueOnce([]);
+			const res = await get("?from=2026-11-30&to=2027-01-10");
+			expect(res.status).toBe(200);
+		});
+
+		it.each([
+			["no params", ""],
+			["no to", "?from=2026-12-01"],
+			["no from", "?to=2026-12-31"],
+			["a malformed date", "?from=1/12/2026&to=2026-12-31"],
+			["an inverted range", "?from=2026-12-31&to=2026-12-01"],
+			["a range over 42 days", "?from=2026-01-01&to=2026-12-31"],
+		])("rejects %s with 400 and reads nothing", async (_n, query) => {
+			const res = await get(query);
+			expect(res.status).toBe(400);
+			expect(h.checkIns.readCheckIns).not.toHaveBeenCalled();
+		});
+	});
+
 	describe("POST /api/habits/check-ins", () => {
 		const post = (body: unknown) => send("POST", body, "/api/habits/check-ins");
 
 		it("creates a Check-in for the authenticated user and passes the actor through", async () => {
 			h.checkIns.checkIn.mockResolvedValueOnce({ created: true });
-			const res = await post({ habitId: HABIT_ID, date: TODAY });
+			const res = await post({ habitId: HABIT_ID, date: TODAY, today: TODAY });
 			expect(res.status).toBe(201);
 			expect(h.checkIns.checkIn).toHaveBeenCalledWith(
 				HABIT_ID,
-				TODAY,
+				{ date: TODAY, today: TODAY },
 				"user-123",
 				"user",
 				"web",
@@ -375,7 +424,7 @@ describe("Habits API (Hono)", () => {
 
 		it("returns 200 when that date was already checked in", async () => {
 			h.checkIns.checkIn.mockResolvedValueOnce({ created: false });
-			const res = await post({ habitId: HABIT_ID, date: TODAY });
+			const res = await post({ habitId: HABIT_ID, date: TODAY, today: TODAY });
 			expect(res.status).toBe(200);
 			expect(((await res.json()) as any).created).toBe(false);
 		});
@@ -387,7 +436,7 @@ describe("Habits API (Hono)", () => {
 				tokenName: "claude",
 			};
 			h.checkIns.checkIn.mockResolvedValueOnce({ created: true });
-			await post({ habitId: HABIT_ID, date: TODAY });
+			await post({ habitId: HABIT_ID, date: TODAY, today: TODAY });
 			expect(h.checkIns.checkIn.mock.calls[0].slice(2)).toEqual([
 				"user-123",
 				"agent",
@@ -397,18 +446,61 @@ describe("Habits API (Hono)", () => {
 
 		it("ignores a userId in the body", async () => {
 			h.checkIns.checkIn.mockResolvedValueOnce({ created: true });
-			await post({ habitId: HABIT_ID, date: TODAY, userId: "someone-else" });
+			await post({
+				habitId: HABIT_ID,
+				date: TODAY,
+				today: TODAY,
+				userId: "someone-else",
+			});
 			expect(h.checkIns.checkIn.mock.calls[0][2]).toBe("user-123");
 		});
 
+		it("passes a backfilled past date through, judged against the client's today", async () => {
+			h.checkIns.checkIn.mockResolvedValueOnce({ created: true });
+			const res = await post({
+				habitId: HABIT_ID,
+				date: "2019-01-01",
+				today: TODAY,
+			});
+			expect(res.status).toBe(201);
+			expect(h.checkIns.checkIn.mock.calls[0][1]).toEqual({
+				date: "2019-01-01",
+				today: TODAY,
+			});
+		});
+
+		it("refuses a future date with 400", async () => {
+			h.checkIns.checkIn.mockRejectedValueOnce(new FutureCheckInDateError());
+			const res = await post({
+				habitId: HABIT_ID,
+				date: "2026-12-22",
+				today: TODAY,
+			});
+			expect(res.status).toBe(400);
+			expect(((await res.json()) as any).error).toBe(
+				"date must not be after today",
+			);
+		});
+
 		it.each([
-			["no date", { habitId: HABIT_ID }],
-			["no habitId", { date: TODAY }],
+			["no date", { habitId: HABIT_ID, today: TODAY }],
+			["no habitId", { date: TODAY, today: TODAY }],
+			[
+				"no today (the server has no clock of its own)",
+				{ habitId: HABIT_ID, date: TODAY },
+			],
 			[
 				"a timestamp instead of a date",
-				{ habitId: HABIT_ID, date: `${TODAY}T09:00:00Z` },
+				{ habitId: HABIT_ID, date: `${TODAY}T09:00:00Z`, today: TODAY },
 			],
-			["an impossible date", { habitId: HABIT_ID, date: "2026-02-31" }],
+			[
+				"an impossible date",
+				{ habitId: HABIT_ID, date: "2026-02-31", today: TODAY },
+			],
+			[
+				"a malformed today",
+				{ habitId: HABIT_ID, date: TODAY, today: "21/12/2026" },
+			],
 			["empty body", {}],
 		])("rejects %s with 400 and writes nothing", async (_n, body) => {
 			const res = await post(body);
@@ -418,7 +510,7 @@ describe("Habits API (Hono)", () => {
 
 		it("returns 404 for a Habit that is missing or belongs to another user", async () => {
 			h.checkIns.checkIn.mockRejectedValueOnce(new HabitNotFoundError());
-			const res = await post({ habitId: HABIT_ID, date: TODAY });
+			const res = await post({ habitId: HABIT_ID, date: TODAY, today: TODAY });
 			expect(res.status).toBe(404);
 			expect(h.checkIns.checkIn.mock.calls[0][2]).toBe("user-123");
 		});
@@ -430,12 +522,14 @@ describe("Habits API (Hono)", () => {
 
 		it("undoes the Check-in for the authenticated user and passes the actor through", async () => {
 			h.checkIns.undoCheckIn.mockResolvedValueOnce({ removed: true });
-			const res = await del(`?habitId=${HABIT_ID}&date=${TODAY}`);
+			const res = await del(
+				`?habitId=${HABIT_ID}&date=${TODAY}&today=${TODAY}`,
+			);
 			expect(res.status).toBe(200);
 			expect(((await res.json()) as any).removed).toBe(true);
 			expect(h.checkIns.undoCheckIn).toHaveBeenCalledWith(
 				HABIT_ID,
-				TODAY,
+				{ date: TODAY, today: TODAY },
 				"user-123",
 				"user",
 				"web",
@@ -449,7 +543,7 @@ describe("Habits API (Hono)", () => {
 				tokenName: "claude",
 			};
 			h.checkIns.undoCheckIn.mockResolvedValueOnce({ removed: true });
-			await del(`?habitId=${HABIT_ID}&date=${TODAY}`);
+			await del(`?habitId=${HABIT_ID}&date=${TODAY}&today=${TODAY}`);
 			expect(h.checkIns.undoCheckIn.mock.calls[0].slice(2)).toEqual([
 				"user-123",
 				"agent",
@@ -457,11 +551,28 @@ describe("Habits API (Hono)", () => {
 			]);
 		});
 
+		it("refuses a future date with 400", async () => {
+			h.checkIns.undoCheckIn.mockRejectedValueOnce(
+				new FutureCheckInDateError(),
+			);
+			const res = await del(
+				`?habitId=${HABIT_ID}&date=2026-12-22&today=${TODAY}`,
+			);
+			expect(res.status).toBe(400);
+			expect(((await res.json()) as any).error).toBe(
+				"date must not be after today",
+			);
+		});
+
 		it.each([
 			["no params", ""],
-			["no date", `?habitId=${HABIT_ID}`],
-			["no habitId", `?date=${TODAY}`],
-			["a malformed date", `?habitId=${HABIT_ID}&date=21-12-2026`],
+			["no date", `?habitId=${HABIT_ID}&today=${TODAY}`],
+			["no habitId", `?date=${TODAY}&today=${TODAY}`],
+			["no today", `?habitId=${HABIT_ID}&date=${TODAY}`],
+			[
+				"a malformed date",
+				`?habitId=${HABIT_ID}&date=21-12-2026&today=${TODAY}`,
+			],
 		])("rejects %s with 400", async (_n, query) => {
 			const res = await del(query);
 			expect(res.status).toBe(400);
@@ -470,7 +581,9 @@ describe("Habits API (Hono)", () => {
 
 		it("returns 404 for a Habit that is missing or belongs to another user", async () => {
 			h.checkIns.undoCheckIn.mockRejectedValueOnce(new HabitNotFoundError());
-			const res = await del(`?habitId=${HABIT_ID}&date=${TODAY}`);
+			const res = await del(
+				`?habitId=${HABIT_ID}&date=${TODAY}&today=${TODAY}`,
+			);
 			expect(res.status).toBe(404);
 		});
 	});

@@ -1,16 +1,34 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { getDb } from "../db";
 import { habitCheckIns, habitFreezePeriods, habits } from "../db/schema";
-import type { HabitStreak } from "../types/habit";
+import type { HabitCheckIn, HabitStreak } from "../types/habit";
 import { type ActorType, logAction } from "./actions";
 import { HabitNotFoundError } from "./habits";
+import { isAfterToday } from "./local-dates";
 import { computeStreak, streakForStatus } from "./streaks";
 
 /**
- * Check-ins take an explicit local date (YYYY-MM-DD) from the client. The
- * server never uses its own clock or timezone for it (ADR 0006), and it does
- * not limit the date, so past dates can be backfilled later.
+ * Check-ins take an explicit local date (YYYY-MM-DD) and the client's local
+ * `today`. The server never uses its own clock or timezone for either
+ * (ADR 0006). Any past date is accepted, also one before the Habit existed
+ * and one inside a Freeze period; a date after `today` is refused. The rule
+ * lives here, in `isAfterToday`, so every caller (API, a later MCP tool)
+ * gets it.
  */
+
+/** A Check-in was asked for a date after the client's local today. */
+export class FutureCheckInDateError extends Error {
+	constructor() {
+		super("A Check-in cannot be made or undone for a future date");
+		this.name = "FutureCheckInDateError";
+	}
+}
+
+/** The date of a Check-in, and the client's local today to judge it by. */
+export interface CheckInDate {
+	date: string;
+	today: string;
+}
 
 /**
  * Mark the Habit as practised on `date`. A repeat is a no-op: the unique
@@ -18,11 +36,12 @@ import { computeStreak, streakForStatus } from "./streaks";
  */
 export async function checkIn(
 	habitId: string,
-	date: string,
+	{ date, today }: CheckInDate,
 	userId: string,
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<{ created: boolean }> {
+	if (isAfterToday(date, today)) throw new FutureCheckInDateError();
 	const { habit, created } = await getDb().transaction(async (tx) => {
 		const [habit] = await tx
 			.select({ id: habits.id, title: habits.title })
@@ -59,11 +78,12 @@ export async function checkIn(
 /** Undo the Check-in on `date`. Undoing a date with no Check-in is a no-op. */
 export async function undoCheckIn(
 	habitId: string,
-	date: string,
+	{ date, today }: CheckInDate,
 	userId: string,
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<{ removed: boolean }> {
+	if (isAfterToday(date, today)) throw new FutureCheckInDateError();
 	const { habit, removed } = await getDb().transaction(async (tx) => {
 		const [habit] = await tx
 			.select({ id: habits.id, title: habits.title })
@@ -98,6 +118,28 @@ export async function undoCheckIn(
 		});
 	}
 	return { removed };
+}
+
+/**
+ * The user's Check-ins from `from` to `to` (local dates, both included), for
+ * every Habit whatever its status: history is honest, so Frozen and Archived
+ * Habits keep their Check-ins on the calendar.
+ */
+export async function readCheckIns(
+	userId: string,
+	{ from, to }: { from: string; to: string },
+): Promise<HabitCheckIn[]> {
+	return getDb()
+		.select({ habitId: habitCheckIns.habitId, date: habitCheckIns.date })
+		.from(habitCheckIns)
+		.where(
+			and(
+				eq(habitCheckIns.userId, userId),
+				gte(habitCheckIns.date, from),
+				lte(habitCheckIns.date, to),
+			),
+		)
+		.orderBy(asc(habitCheckIns.date));
 }
 
 /**

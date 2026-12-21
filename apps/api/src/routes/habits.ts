@@ -1,4 +1,10 @@
-import { checkIn, readHabitStreaks, undoCheckIn } from "@focus/core/check-ins";
+import {
+	checkIn,
+	FutureCheckInDateError,
+	readCheckIns,
+	readHabitStreaks,
+	undoCheckIn,
+} from "@focus/core/check-ins";
 import {
 	createHabit,
 	deleteHabit,
@@ -7,8 +13,10 @@ import {
 	readHabits,
 	updateHabit,
 } from "@focus/core/habits";
+import { MAX_CHECK_IN_RANGE_DAYS } from "@focus/core/local-dates";
 import {
 	checkInInputSchema,
+	checkInRangeQuerySchema,
 	createHabitInputSchema,
 	streaksQuerySchema,
 	updateHabitInputSchema,
@@ -17,6 +25,8 @@ import { Hono } from "hono";
 import { type AppEnv, requireAuth } from "../auth-context";
 
 export const habitsRouter = new Hono<AppEnv>();
+
+const FUTURE_DATE_MESSAGE = "date must not be after today";
 
 habitsRouter.use("*", requireAuth);
 
@@ -138,6 +148,31 @@ habitsRouter.get("/streaks", async (c) => {
 	}
 });
 
+// The Check-ins in a bounded range of local dates, for the calendar. Scoped
+// to the signed-in user.
+habitsRouter.get("/check-ins", async (c) => {
+	try {
+		const { user } = c.get("auth");
+		const result = checkInRangeQuerySchema.safeParse({
+			from: c.req.query("from"),
+			to: c.req.query("to"),
+		});
+		if (!result.success) {
+			return c.json(
+				{
+					error: `from and to must be local dates (YYYY-MM-DD), at most ${MAX_CHECK_IN_RANGE_DAYS} days apart`,
+				},
+				400,
+			);
+		}
+		const checkIns = await readCheckIns(user.id, result.data);
+		return c.json({ checkIns });
+	} catch (error) {
+		console.error("[HABIT_CHECK_INS_GET]", error);
+		return c.json({ error: "Internal Server Error" }, 500);
+	}
+});
+
 habitsRouter.post("/check-ins", async (c) => {
 	try {
 		const { user, actorType, tokenName } = c.get("auth");
@@ -150,13 +185,16 @@ habitsRouter.post("/check-ins", async (c) => {
 		}
 		const { created } = await checkIn(
 			result.data.habitId,
-			result.data.date,
+			{ date: result.data.date, today: result.data.today },
 			user.id,
 			actorType,
 			tokenName,
 		);
 		return c.json({ created }, created ? 201 : 200);
 	} catch (error) {
+		if (error instanceof FutureCheckInDateError) {
+			return c.json({ error: FUTURE_DATE_MESSAGE }, 400);
+		}
 		if (error instanceof HabitNotFoundError) {
 			return c.json({ error: "Habit not found" }, 404);
 		}
@@ -171,6 +209,7 @@ habitsRouter.delete("/check-ins", async (c) => {
 		const result = checkInInputSchema.safeParse({
 			habitId: c.req.query("habitId"),
 			date: c.req.query("date"),
+			today: c.req.query("today"),
 		});
 		if (!result.success) {
 			return c.json(
@@ -180,13 +219,16 @@ habitsRouter.delete("/check-ins", async (c) => {
 		}
 		const { removed } = await undoCheckIn(
 			result.data.habitId,
-			result.data.date,
+			{ date: result.data.date, today: result.data.today },
 			user.id,
 			actorType,
 			tokenName,
 		);
 		return c.json({ removed });
 	} catch (error) {
+		if (error instanceof FutureCheckInDateError) {
+			return c.json({ error: FUTURE_DATE_MESSAGE }, 400);
+		}
 		if (error instanceof HabitNotFoundError) {
 			return c.json({ error: "Habit not found" }, 404);
 		}

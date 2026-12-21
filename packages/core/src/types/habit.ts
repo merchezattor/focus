@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { daySpan, MAX_CHECK_IN_RANGE_DAYS } from "../lib/local-dates";
 
 export const habitStatusSchema = z.enum(["working", "frozen", "archived"]);
 export type HabitStatus = z.infer<typeof habitStatusSchema>;
@@ -64,13 +65,41 @@ export const updateHabitInputSchema = z
 
 export type UpdateHabitInput = z.infer<typeof updateHabitInputSchema>;
 
-/** A Check-in is one Habit on one local date (YYYY-MM-DD) from the client. */
+/**
+ * A Check-in is one Habit on one local date (YYYY-MM-DD) from the client.
+ * `today` is the client's local date: the server refuses a `date` after it,
+ * and never decides that from its own clock (ADR 0006).
+ */
 export const checkInInputSchema = z.object({
 	habitId: z.string().min(1),
 	date: z.iso.date(),
+	today: z.iso.date(),
 });
 
 export type CheckInInput = z.infer<typeof checkInInputSchema>;
+
+/** A bounded range of local dates, both ends included, for reading Check-ins. */
+export const checkInRangeQuerySchema = z
+	.object({
+		from: z.iso.date(),
+		to: z.iso.date(),
+	})
+	.refine((v) => daySpan(v.from, v.to) >= 1, {
+		message: "from must not be after to",
+		path: ["to"],
+	})
+	.refine((v) => daySpan(v.from, v.to) <= MAX_CHECK_IN_RANGE_DAYS, {
+		message: `range must not exceed ${MAX_CHECK_IN_RANGE_DAYS} days`,
+		path: ["to"],
+	});
+
+export type CheckInRangeQuery = z.infer<typeof checkInRangeQuerySchema>;
+
+/** One Check-in as the calendar reads it. */
+export interface HabitCheckIn {
+	habitId: string;
+	date: string;
+}
 
 /** The user's local date. The server never computes it. */
 export const streaksQuerySchema = z.object({
