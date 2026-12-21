@@ -1,6 +1,13 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { ProjectStat } from "@/lib/storage";
-import type { Goal, Habit, Milestone, Project, Task } from "@/types";
+import type {
+	Goal,
+	Habit,
+	HabitStreak,
+	Milestone,
+	Project,
+	Task,
+} from "@/types";
 import { apiGet } from "./api";
 
 export interface TaskCounts {
@@ -49,6 +56,16 @@ export const habitsQuery = () =>
 		queryKey: ["habits"],
 		queryFn: () =>
 			apiGet<{ habits: Habit[] }>("/api/habits").then((d) => d.habits),
+	});
+
+/** `today` is the user's local date; the server has no clock of its own. */
+export const habitStreaksQuery = (today: string) =>
+	queryOptions({
+		queryKey: ["habits", "streaks", today],
+		queryFn: () =>
+			apiGet<{ streaks: Record<string, HabitStreak> }>(
+				`/api/habits/streaks?today=${encodeURIComponent(today)}`,
+			).then((d) => d.streaks),
 	});
 
 export const milestonesQuery = () =>

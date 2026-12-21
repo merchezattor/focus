@@ -9,6 +9,7 @@ import { FocusProjectsCard } from "@/components/features/dashboard/FocusProjects
 import { NextTasksCard } from "@/components/features/dashboard/NextTasksCard";
 import { getNextTasksByProjectType } from "@/components/features/dashboard/task-groups";
 import { UpcomingMilestonesCard } from "@/components/features/dashboard/UpcomingMilestonesCard";
+import { HabitChips } from "@/components/features/habits/HabitChips";
 import { LinkKanban } from "@/components/features/projects/LinkKanban";
 import { AddTaskDialog } from "@/components/features/tasks/AddTaskDialog";
 import { EditTaskDialog } from "@/components/features/tasks/EditTaskDialog";
@@ -18,13 +19,16 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { tasksAtom } from "@/lib/atoms";
 import type { ProjectStat } from "@/lib/storage";
-import type { Milestone, Project, Task } from "@/types";
+import type { Habit, HabitStreak, Milestone, Project, Task } from "@/types";
 
 interface DashboardClientProps {
 	initialTasks: Task[];
 	initialProjects: Project[];
 	initialProjectStats: ProjectStat[];
 	initialMilestones: Milestone[];
+	/** Today only: Working Habits are checked in from a chip row. */
+	habits?: Habit[];
+	habitStreaks?: Record<string, HabitStreak>;
 	title?: string;
 	filterType?: "all" | "today";
 }
@@ -34,6 +38,8 @@ export function DashboardClient({
 	initialProjects,
 	initialProjectStats,
 	initialMilestones,
+	habits,
+	habitStreaks,
 	title,
 	filterType = "all",
 }: DashboardClientProps) {
@@ -250,6 +256,12 @@ export function DashboardClient({
 							</Card>
 						</div>
 					)}
+					{!selectedProjectId &&
+						filterType === "today" &&
+						habits &&
+						habitStreaks && (
+							<HabitChips habits={habits} streaks={habitStreaks} />
+						)}
 					{!selectedProjectId && filterType === "today" ? (
 						<NextTasksCard
 							groups={nextTaskGroups}

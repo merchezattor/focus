@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
-import { createGoal, createHabit } from "@/test/fixtures";
+import { createGoal, createHabit, createHabitStreak } from "@/test/fixtures";
 import { render, screen, waitFor, within } from "@/test/test-utils";
 import { HabitsPageClient } from "../HabitsPageClient";
 
@@ -10,13 +10,23 @@ const habits = [
 	createHabit({ id: "h3", title: "Run", emoji: "🏃", status: "archived" }),
 ];
 const goals = [createGoal({ id: "goal-1", name: "Be healthy" })];
+const streaks = {
+	h1: createHabitStreak({ streak: 12, longestStreak: 20, checkInCount: 37 }),
+	h2: createHabitStreak({ streak: 3, longestStreak: 8, checkInCount: 1 }),
+	h3: createHabitStreak({ streak: 0, longestStreak: 9, checkInCount: 0 }),
+};
 
 function renderPage(
 	props: Partial<React.ComponentProps<typeof HabitsPageClient>> = {},
 ) {
 	return render(
 		<SidebarProvider>
-			<HabitsPageClient habits={habits} goals={goals} {...props} />
+			<HabitsPageClient
+				habits={habits}
+				goals={goals}
+				streaks={streaks}
+				{...props}
+			/>
 		</SidebarProvider>,
 	);
 }
@@ -50,6 +60,25 @@ describe("HabitsPageClient", () => {
 		expect(rows[2]).toHaveTextContent("🏃");
 		expect(rows[2]).toHaveTextContent("Run");
 		expect(rows[2]).toHaveTextContent("Archived");
+	});
+
+	it("each row shows its current Streak and Longest streak", () => {
+		renderPage();
+		const rows = screen.getAllByTestId("habit-row");
+		expect(rows[0]).toHaveTextContent("Streak 12");
+		expect(rows[0]).toHaveTextContent("Longest 20");
+		expect(rows[1]).toHaveTextContent("Streak 3");
+		expect(rows[1]).toHaveTextContent("Longest 8");
+		// An Archived Habit shows 0 but keeps its Longest streak.
+		expect(rows[2]).toHaveTextContent("Streak 0");
+		expect(rows[2]).toHaveTextContent("Longest 9");
+	});
+
+	it("shows 0 for a Habit with no streak data", () => {
+		renderPage({ streaks: {} });
+		const rows = screen.getAllByTestId("habit-row");
+		expect(rows[0]).toHaveTextContent("Streak 0");
+		expect(rows[0]).toHaveTextContent("Longest 0");
 	});
 
 	it("shows every status by default", () => {
@@ -121,7 +150,25 @@ describe("HabitsPageClient", () => {
 			const dialog = await screen.findByRole("alertdialog");
 			expect(dialog).toHaveTextContent('Delete "Meditate"?');
 			expect(dialog).toHaveTextContent("Freeze periods");
+			expect(dialog).toHaveTextContent("37 Check-ins");
 			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it("says '1 Check-in' for a single Check-in", async () => {
+			vi.stubGlobal("fetch", vi.fn());
+			const { user } = renderPage();
+			await user.click(screen.getByRole("button", { name: "Delete Read" }));
+			const dialog = await screen.findByRole("alertdialog");
+			expect(dialog).toHaveTextContent("1 Check-in and");
+			expect(dialog).not.toHaveTextContent("1 Check-ins");
+		});
+
+		it("says there are no Check-ins when there are none", async () => {
+			vi.stubGlobal("fetch", vi.fn());
+			const { user } = renderPage();
+			await user.click(screen.getByRole("button", { name: "Delete Run" }));
+			const dialog = await screen.findByRole("alertdialog");
+			expect(dialog).toHaveTextContent("no Check-ins");
 		});
 
 		it("Cancel closes the dialog and sends no request", async () => {

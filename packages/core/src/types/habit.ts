@@ -63,3 +63,23 @@ export const updateHabitInputSchema = z
 	});
 
 export type UpdateHabitInput = z.infer<typeof updateHabitInputSchema>;
+
+/** A Check-in is one Habit on one local date (YYYY-MM-DD) from the client. */
+export const checkInInputSchema = z.object({
+	habitId: z.string().min(1),
+	date: z.iso.date(),
+});
+
+export type CheckInInput = z.infer<typeof checkInInputSchema>;
+
+/** The user's local date. The server never computes it. */
+export const streaksQuerySchema = z.object({
+	today: z.iso.date(),
+});
+
+export interface HabitStreak {
+	streak: number;
+	longestStreak: number;
+	checkedInToday: boolean;
+	checkInCount: number;
+}

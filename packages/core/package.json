@@ -10,6 +10,7 @@
 		"./storage": "./src/lib/storage.ts",
 		"./actions": "./src/lib/actions.ts",
 		"./habits": "./src/lib/habits.ts",
+		"./check-ins": "./src/lib/check-ins.ts",
 		"./crypto": "./src/lib/crypto.ts",
 		"./rate-limit": "./src/lib/rate-limit.ts",
 		"./auth": "./src/lib/auth.ts",

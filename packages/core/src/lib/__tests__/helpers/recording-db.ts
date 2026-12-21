@@ -14,6 +14,8 @@ export interface RecordedQuery {
 	/** Rendered WHERE clause, e.g. `("habits"."id" = $1 and "habits"."user_id" = $2)`. */
 	where?: string;
 	params?: unknown[];
+	/** Set by `onConflictDoNothing`: the column names of the conflict target. */
+	onConflictDoNothing?: string[];
 }
 
 const dialect = new PgDialect();
@@ -47,6 +49,14 @@ export function createRecordingDb(results: unknown[] = []) {
 				record.where = q.sql;
 				record.params = q.params;
 			}
+			return chain;
+		};
+		chain.onConflictDoNothing = (config?: {
+			target?: Array<{ name: string }> | { name: string };
+		}) => {
+			const target = config?.target;
+			const columns = Array.isArray(target) ? target : target ? [target] : [];
+			record.onConflictDoNothing = columns.map((c) => c.name);
 			return chain;
 		};
 		chain.orderBy = self;

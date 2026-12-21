@@ -1,8 +1,10 @@
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import {
+	actionTypeEnum,
 	entityTypeEnum,
 	goals,
+	habitCheckIns,
 	habitFreezePeriods,
 	habitStatusEnum,
 	habits,
@@ -83,5 +85,47 @@ describe("habit schema", () => {
 		);
 		expect(idx?.config.unique).toBe(true);
 		expect(idx?.config.where).toBeDefined();
+	});
+});
+
+describe("Check-in schema", () => {
+	it("allows at most one Check-in per Habit per date", () => {
+		const idx = getTableConfig(habitCheckIns).indexes.find(
+			(i) => i.config.name === "habit_check_ins_habit_id_date_idx",
+		);
+		expect(idx?.config.unique).toBe(true);
+		expect(
+			idx?.config.columns.map((c) => (c as { name: string }).name),
+		).toEqual(["habit_id", "date"]);
+	});
+
+	it("stores the local date as a plain date string, not a timestamp", () => {
+		const date = getTableConfig(habitCheckIns).columns.find(
+			(c) => c.name === "date",
+		);
+		expect(date?.notNull).toBe(true);
+		expect(date?.dataType).toBe("string");
+		expect(date?.getSQLType()).toBe("date");
+	});
+
+	it("removes Check-ins when a Habit is hard-deleted", () => {
+		const found = foreignKeyTo(habitCheckIns, "habit_id");
+		expect(found?.ref.foreignTable).toBe(habits);
+		expect(found?.fk.onDelete).toBe("cascade");
+	});
+
+	it("requires an owner on Check-ins, removed with the user", () => {
+		const column = getTableConfig(habitCheckIns).columns.find(
+			(c) => c.name === "user_id",
+		);
+		expect(column?.notNull).toBe(true);
+		const found = foreignKeyTo(habitCheckIns, "user_id");
+		expect(found?.ref.foreignTable).toBe(user);
+		expect(found?.fk.onDelete).toBe("cascade");
+	});
+
+	it("adds check_in and undo_check_in to the activity log action types", () => {
+		expect(actionTypeEnum.enumValues).toContain("check_in");
+		expect(actionTypeEnum.enumValues).toContain("undo_check_in");
 	});
 });
