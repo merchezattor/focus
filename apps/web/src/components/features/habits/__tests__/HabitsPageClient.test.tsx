@@ -406,30 +406,78 @@ describe("HabitsPageClient", () => {
 			const { user, client } = renderConnectedPage(habits, {
 				observeOtherHabitQueries: true,
 			});
-			// A streaks read is already on its way when the user drags.
-			void client.refetchQueries({ queryKey: STREAKS_QUERY.queryKey });
-			await waitFor(() => expect(api.otherReads).toHaveLength(1));
+			try {
+				// A streaks read is already on its way when the user drags.
+				void client.refetchQueries({ queryKey: STREAKS_QUERY.queryKey });
+				await waitFor(() => expect(api.otherReads).toHaveLength(1));
+
+				await dragUp(user, "Run", 2);
+
+				await waitFor(() => expect(api.saves).toHaveLength(1));
+				// The Habits list was refetched after the save: that call is done.
+				await waitFor(() =>
+					expect(
+						api.fetchMock.mock.calls.filter(([url]) => url === "/api/habits"),
+					).toHaveLength(1),
+				);
+				// The in-flight streaks read was not cancelled, and nothing else
+				// under ["habits"] was marked stale or read again.
+				expect(client.getQueryState(STREAKS_QUERY.queryKey)?.fetchStatus).toBe(
+					"fetching",
+				);
+				expect(client.getQueryState(CHECK_INS_QUERY.queryKey)).toMatchObject({
+					fetchStatus: "idle",
+					isInvalidated: false,
+				});
+				expect(api.otherReads).toHaveLength(1);
+			} finally {
+				// Never leave the held read pending, whatever failed above.
+				api.releaseStreaks();
+			}
+		});
+
+		it("on a 409 also refreshes the streaks, for a Habit added elsewhere, but not the Check-ins", async () => {
+			layOutRows();
+			const stretch = createHabit({ id: "h4", title: "Stretch", emoji: "🤸" });
+			const api = stubOrderApi({
+				failSave: 409,
+				initial: [...habits, stretch],
+			});
+			const { user, client } = renderConnectedPage(habits, {
+				observeOtherHabitQueries: true,
+			});
 
 			await dragUp(user, "Run", 2);
 
 			await waitFor(() => expect(api.saves).toHaveLength(1));
-			// The Habits list was refetched after the save: that call is done.
+			await waitFor(() => expect(api.otherReads).toHaveLength(1));
+			expect(api.otherReads[0]).toContain("/api/habits/streaks");
+			expect(client.getQueryState(CHECK_INS_QUERY.queryKey)).toMatchObject({
+				fetchStatus: "idle",
+				isInvalidated: false,
+			});
+		});
+
+		it("on any other failed save leaves the streaks alone", async () => {
+			layOutRows();
+			const api = stubOrderApi({ failSave: true });
+			const { user, client } = renderConnectedPage(habits, {
+				observeOtherHabitQueries: true,
+			});
+
+			await dragUp(user, "Run", 2);
+
+			await waitFor(() => expect(api.saves).toHaveLength(1));
+			// Wait for the list refetch that follows the failure, then look.
 			await waitFor(() =>
 				expect(
 					api.fetchMock.mock.calls.filter(([url]) => url === "/api/habits"),
 				).toHaveLength(1),
 			);
-			// The in-flight streaks read was not cancelled, and nothing else
-			// under ["habits"] was marked stale or read again.
-			expect(client.getQueryState(STREAKS_QUERY.queryKey)?.fetchStatus).toBe(
-				"fetching",
+			expect(api.otherReads).toHaveLength(0);
+			expect(client.getQueryState(STREAKS_QUERY.queryKey)?.isInvalidated).toBe(
+				false,
 			);
-			expect(client.getQueryState(CHECK_INS_QUERY.queryKey)).toMatchObject({
-				fetchStatus: "idle",
-				isInvalidated: false,
-			});
-			expect(api.otherReads).toHaveLength(1);
-			api.releaseStreaks();
 		});
 
 		it("gives every row a handle named for its Habit", () => {

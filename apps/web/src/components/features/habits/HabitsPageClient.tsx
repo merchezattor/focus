@@ -12,7 +12,7 @@ import {
 	mergeVisibleOrder,
 	sendHabitOrder,
 } from "@/lib/habit-order";
-import { habitsQuery } from "@/lib/queries";
+import { HABITS_QUERY_KEY, habitsQuery } from "@/lib/queries";
 import type { Goal, Habit, HabitStatus, HabitStreak } from "@/types";
 import { DeleteHabitDialog } from "./DeleteHabitDialog";
 import { HABIT_STATUS_OPTIONS, HabitDialog } from "./HabitDialog";
@@ -44,9 +44,10 @@ export function HabitsPageClient({
 	// The shared query changes first, so Today and the calendar follow at once;
 	// a failed save puts the old order back, and the refetch in `finally` makes
 	// the server's order win either way (it also picks up a Habit made on
-	// another device, which a 409 means). Both calls are `exact`: the streaks
-	// and Check-ins queries share the ["habits"] prefix, and a reorder changes
-	// neither.
+	// another device, which a 409 means). The list calls are `exact`: the
+	// streaks and Check-ins queries share the ["habits"] prefix, and a reorder
+	// changes neither. Only a 409 also refreshes the streaks, because then there
+	// is a Habit this page had not heard of, with a streak it has not read.
 	const reorder = async (dragged: Habit[]) => {
 		const previous = habits;
 		const full = mergeVisibleOrder(habits, dragged);
@@ -58,11 +59,14 @@ export function HabitsPageClient({
 		} catch (error) {
 			console.error(error);
 			queryClient.setQueryData<Habit[]>(listKey, previous);
-			toast.error(
-				error instanceof HabitOrderOutOfDateError
-					? "Your Habits changed elsewhere; order reloaded"
-					: "Failed to reorder habits",
-			);
+			if (error instanceof HabitOrderOutOfDateError) {
+				toast.error("Your Habits changed elsewhere; order reloaded");
+				void queryClient.invalidateQueries({
+					queryKey: [...HABITS_QUERY_KEY, "streaks"],
+				});
+			} else {
+				toast.error("Failed to reorder habits");
+			}
 		} finally {
 			void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
 		}
