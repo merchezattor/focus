@@ -51,6 +51,54 @@ describe("ActionItem for habits", () => {
 		).toHaveAttribute("href", "/habits");
 	});
 
+	it("lists a Check-in with its date, linked to the Habits page", () => {
+		const { container } = render(
+			<ActionItem
+				action={{
+					...base,
+					actionType: "check_in",
+					changes: { date: "2026-12-21" },
+				}}
+			/>,
+		);
+		expect(container).toHaveTextContent(
+			'Checked in Habit "Meditate" (2026-12-21)',
+		);
+		expect(
+			screen.getByRole("link", { name: 'Habit "Meditate"' }),
+		).toHaveAttribute("href", "/habits");
+	});
+
+	it("lists an undone Check-in with its date", () => {
+		const { container } = render(
+			<ActionItem
+				action={{
+					...base,
+					actionType: "undo_check_in",
+					changes: { date: "2026-12-21" },
+				}}
+			/>,
+		);
+		expect(container).toHaveTextContent(
+			'Undid Check-in for Habit "Meditate" (2026-12-21)',
+		);
+	});
+
+	it("shows an agent as the actor of a Check-in", () => {
+		render(
+			<ActionItem
+				action={{
+					...base,
+					actorType: "agent",
+					metadata: { title: "Meditate", tokenName: "claude" },
+					actionType: "check_in",
+					changes: { date: "2026-12-21" },
+				}}
+			/>,
+		);
+		expect(screen.getByText("claude")).toBeInTheDocument();
+	});
+
 	it("lists a habit delete without a link", () => {
 		render(<ActionItem action={{ ...base, actionType: "delete" }} />);
 		expect(screen.getByText('Deleted Habit "Meditate"')).toBeInTheDocument();

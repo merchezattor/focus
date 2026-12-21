@@ -1,4 +1,11 @@
-import type { Goal, Habit, Milestone, Project, Task } from "@/types";
+import type {
+	Goal,
+	Habit,
+	HabitStreak,
+	Milestone,
+	Project,
+	Task,
+} from "@/types";
 
 let habitIdCounter = 1;
 let taskIdCounter = 1;
@@ -95,6 +102,18 @@ export function createHabit(overrides?: Partial<Habit>): Habit {
 	};
 
 	return { ...defaults, ...overrides };
+}
+
+export function createHabitStreak(
+	overrides?: Partial<HabitStreak>,
+): HabitStreak {
+	return {
+		streak: 0,
+		longestStreak: 0,
+		checkedInToday: false,
+		checkInCount: 0,
+		...overrides,
+	};
 }
 
 export function createMilestone(overrides?: Partial<Milestone>): Milestone {

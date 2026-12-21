@@ -205,7 +205,7 @@ export async function updateHabit(
 	return habit;
 }
 
-/** Hard delete. The FK cascade removes the Habit's Freeze periods. */
+/** Hard delete. The FK cascade removes the Habit's Freeze periods and Check-ins. */
 export async function deleteHabit(
 	id: string,
 	userId: string,

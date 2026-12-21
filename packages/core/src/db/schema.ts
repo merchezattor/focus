@@ -101,6 +101,8 @@ export const actionTypeEnum = pgEnum("action_type", [
 	"groomed",
 	"processed",
 	"pending",
+	"check_in",
+	"undo_check_in",
 ]);
 
 export const entityTypeEnum = pgEnum("entity_type", [
@@ -205,6 +207,30 @@ export const habitFreezePeriods = pgTable(
 			"habit_freeze_periods_dates_check",
 			sql`${table.endDate} is null or ${table.endDate} >= ${table.startDate}`,
 		),
+	],
+);
+
+// One row per Habit per local date (YYYY-MM-DD, sent by the client). The unique
+// index is what guarantees at most one Check-in per Habit per date.
+export const habitCheckIns = pgTable(
+	"habit_check_ins",
+	{
+		id: text("id").primaryKey(),
+		habitId: text("habit_id")
+			.notNull()
+			.references(() => habits.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		date: date("date", { mode: "string" }).notNull(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(table) => [
+		uniqueIndex("habit_check_ins_habit_id_date_idx").on(
+			table.habitId,
+			table.date,
+		),
+		index("habit_check_ins_user_id_idx").on(table.userId),
 	],
 );
 

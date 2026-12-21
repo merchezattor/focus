@@ -33,7 +33,7 @@ export function NextTasksCard({
 	const hasTasks = visibleGroups.length > 0;
 
 	return (
-		<Card className="min-h-0 flex-1">
+		<Card className="min-h-0 flex-1" data-testid="today-task-list">
 			<CardContent className="min-h-0 flex-1 overflow-y-auto pt-3">
 				{!hasTasks ? (
 					<div className="py-8 text-sm text-muted-foreground">

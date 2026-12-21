@@ -5,7 +5,7 @@ import { useState } from "react";
 import { SiteHeader } from "@/components/layout/site-header";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { Goal, Habit, HabitStatus } from "@/types";
+import type { Goal, Habit, HabitStatus, HabitStreak } from "@/types";
 import { DeleteHabitDialog } from "./DeleteHabitDialog";
 import { HABIT_STATUS_OPTIONS, HabitDialog } from "./HabitDialog";
 import { HabitList } from "./HabitList";
@@ -15,9 +15,14 @@ type StatusFilter = "all" | HabitStatus;
 interface HabitsPageClientProps {
 	habits: Habit[];
 	goals: Goal[];
+	streaks: Record<string, HabitStreak>;
 }
 
-export function HabitsPageClient({ habits, goals }: HabitsPageClientProps) {
+export function HabitsPageClient({
+	habits,
+	goals,
+	streaks,
+}: HabitsPageClientProps) {
 	const [filter, setFilter] = useState<StatusFilter>("all");
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [habitToEdit, setHabitToEdit] = useState<Habit | null>(null);
@@ -75,6 +80,7 @@ export function HabitsPageClient({ habits, goals }: HabitsPageClientProps) {
 				) : (
 					<HabitList
 						habits={visible}
+						streaks={streaks}
 						onEdit={openEdit}
 						onDelete={setHabitToDelete}
 					/>
@@ -89,6 +95,9 @@ export function HabitsPageClient({ habits, goals }: HabitsPageClientProps) {
 			/>
 			<DeleteHabitDialog
 				habit={habitToDelete}
+				checkInCount={
+					habitToDelete ? (streaks[habitToDelete.id]?.checkInCount ?? 0) : 0
+				}
 				onOpenChange={(open) => {
 					if (!open) setHabitToDelete(null);
 				}}

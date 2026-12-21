@@ -31,6 +31,11 @@ const h = vi.hoisted(() => {
 			updateHabit: vi.fn(),
 			deleteHabit: vi.fn(),
 		},
+		checkIns: {
+			checkIn: vi.fn(),
+			undoCheckIn: vi.fn(),
+			readHabitStreaks: vi.fn(),
+		},
 	};
 });
 
@@ -52,6 +57,8 @@ vi.mock("@focus/core/habits", async () => {
 	return { ...actual, ...h.habits };
 });
 
+vi.mock("@focus/core/check-ins", () => ({ ...h.checkIns }));
+
 const { GoalNotFoundError, HabitNotFoundError } = await import(
 	"@focus/core/habits"
 );
@@ -60,6 +67,7 @@ const app = new Hono().route("/api/habits", habitsRouter);
 
 const HABIT_ID = "11111111-1111-4111-8111-111111111111";
 const GOAL_ID = "22222222-2222-4222-8222-222222222222";
+const TODAY = "2026-12-21";
 
 const send = (method: string, body?: unknown, path = "/api/habits") =>
 	app.request(path, {
@@ -80,11 +88,21 @@ describe("Habits API (Hono)", () => {
 			["POST", { title: "Meditate", emoji: "🧘" }, "/api/habits"],
 			["PUT", { id: HABIT_ID, title: "x" }, "/api/habits"],
 			["DELETE", undefined, `/api/habits?id=${HABIT_ID}`],
-		])("%s returns 401 when not authenticated", async (method, body, path) => {
+			["GET", undefined, `/api/habits/streaks?today=${TODAY}`],
+			["POST", { habitId: HABIT_ID, date: TODAY }, "/api/habits/check-ins"],
+			[
+				"DELETE",
+				undefined,
+				`/api/habits/check-ins?habitId=${HABIT_ID}&date=${TODAY}`,
+			],
+		])("%s %#: returns 401 when not authenticated", async (method, body, path) => {
 			h.state.auth = null;
 			const res = await send(method, body, path);
 			expect(res.status).toBe(401);
-			for (const fn of Object.values(h.habits))
+			for (const fn of [
+				...Object.values(h.habits),
+				...Object.values(h.checkIns),
+			])
 				expect(fn).not.toHaveBeenCalled();
 		});
 	});
@@ -300,6 +318,159 @@ describe("Habits API (Hono)", () => {
 		it("returns 404 for a Habit that is missing or belongs to another user", async () => {
 			h.habits.deleteHabit.mockRejectedValueOnce(new HabitNotFoundError());
 			const res = await send("DELETE", undefined, `/api/habits?id=${HABIT_ID}`);
+			expect(res.status).toBe(404);
+		});
+	});
+
+	describe("GET /api/habits/streaks", () => {
+		it("returns the streaks for the authenticated user and the client's local date", async () => {
+			const streaks = {
+				[HABIT_ID]: {
+					streak: 12,
+					longestStreak: 20,
+					checkedInToday: false,
+					checkInCount: 40,
+				},
+			};
+			h.checkIns.readHabitStreaks.mockResolvedValueOnce(streaks);
+			const res = await send(
+				"GET",
+				undefined,
+				`/api/habits/streaks?today=${TODAY}`,
+			);
+			expect(res.status).toBe(200);
+			expect(((await res.json()) as any).streaks).toEqual(streaks);
+			expect(h.checkIns.readHabitStreaks).toHaveBeenCalledWith(
+				"user-123",
+				TODAY,
+			);
+		});
+
+		it.each([
+			["missing", "/api/habits/streaks"],
+			["malformed", "/api/habits/streaks?today=21/12/2026"],
+			["impossible", "/api/habits/streaks?today=2026-13-01"],
+		])("rejects a %s today with 400 (the server has no clock of its own)", async (_n, path) => {
+			const res = await send("GET", undefined, path);
+			expect(res.status).toBe(400);
+			expect(h.checkIns.readHabitStreaks).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("POST /api/habits/check-ins", () => {
+		const post = (body: unknown) => send("POST", body, "/api/habits/check-ins");
+
+		it("creates a Check-in for the authenticated user and passes the actor through", async () => {
+			h.checkIns.checkIn.mockResolvedValueOnce({ created: true });
+			const res = await post({ habitId: HABIT_ID, date: TODAY });
+			expect(res.status).toBe(201);
+			expect(h.checkIns.checkIn).toHaveBeenCalledWith(
+				HABIT_ID,
+				TODAY,
+				"user-123",
+				"user",
+				"web",
+			);
+		});
+
+		it("returns 200 when that date was already checked in", async () => {
+			h.checkIns.checkIn.mockResolvedValueOnce({ created: false });
+			const res = await post({ habitId: HABIT_ID, date: TODAY });
+			expect(res.status).toBe(200);
+			expect(((await res.json()) as any).created).toBe(false);
+		});
+
+		it("records an agent actor for bearer-token callers", async () => {
+			h.state.auth = {
+				...h.defaultAuth,
+				actorType: "agent",
+				tokenName: "claude",
+			};
+			h.checkIns.checkIn.mockResolvedValueOnce({ created: true });
+			await post({ habitId: HABIT_ID, date: TODAY });
+			expect(h.checkIns.checkIn.mock.calls[0].slice(2)).toEqual([
+				"user-123",
+				"agent",
+				"claude",
+			]);
+		});
+
+		it("ignores a userId in the body", async () => {
+			h.checkIns.checkIn.mockResolvedValueOnce({ created: true });
+			await post({ habitId: HABIT_ID, date: TODAY, userId: "someone-else" });
+			expect(h.checkIns.checkIn.mock.calls[0][2]).toBe("user-123");
+		});
+
+		it.each([
+			["no date", { habitId: HABIT_ID }],
+			["no habitId", { date: TODAY }],
+			[
+				"a timestamp instead of a date",
+				{ habitId: HABIT_ID, date: `${TODAY}T09:00:00Z` },
+			],
+			["an impossible date", { habitId: HABIT_ID, date: "2026-02-31" }],
+			["empty body", {}],
+		])("rejects %s with 400 and writes nothing", async (_n, body) => {
+			const res = await post(body);
+			expect(res.status).toBe(400);
+			expect(h.checkIns.checkIn).not.toHaveBeenCalled();
+		});
+
+		it("returns 404 for a Habit that is missing or belongs to another user", async () => {
+			h.checkIns.checkIn.mockRejectedValueOnce(new HabitNotFoundError());
+			const res = await post({ habitId: HABIT_ID, date: TODAY });
+			expect(res.status).toBe(404);
+			expect(h.checkIns.checkIn.mock.calls[0][2]).toBe("user-123");
+		});
+	});
+
+	describe("DELETE /api/habits/check-ins", () => {
+		const del = (query: string) =>
+			send("DELETE", undefined, `/api/habits/check-ins${query}`);
+
+		it("undoes the Check-in for the authenticated user and passes the actor through", async () => {
+			h.checkIns.undoCheckIn.mockResolvedValueOnce({ removed: true });
+			const res = await del(`?habitId=${HABIT_ID}&date=${TODAY}`);
+			expect(res.status).toBe(200);
+			expect(((await res.json()) as any).removed).toBe(true);
+			expect(h.checkIns.undoCheckIn).toHaveBeenCalledWith(
+				HABIT_ID,
+				TODAY,
+				"user-123",
+				"user",
+				"web",
+			);
+		});
+
+		it("records an agent actor for bearer-token callers", async () => {
+			h.state.auth = {
+				...h.defaultAuth,
+				actorType: "agent",
+				tokenName: "claude",
+			};
+			h.checkIns.undoCheckIn.mockResolvedValueOnce({ removed: true });
+			await del(`?habitId=${HABIT_ID}&date=${TODAY}`);
+			expect(h.checkIns.undoCheckIn.mock.calls[0].slice(2)).toEqual([
+				"user-123",
+				"agent",
+				"claude",
+			]);
+		});
+
+		it.each([
+			["no params", ""],
+			["no date", `?habitId=${HABIT_ID}`],
+			["no habitId", `?date=${TODAY}`],
+			["a malformed date", `?habitId=${HABIT_ID}&date=21-12-2026`],
+		])("rejects %s with 400", async (_n, query) => {
+			const res = await del(query);
+			expect(res.status).toBe(400);
+			expect(h.checkIns.undoCheckIn).not.toHaveBeenCalled();
+		});
+
+		it("returns 404 for a Habit that is missing or belongs to another user", async () => {
+			h.checkIns.undoCheckIn.mockRejectedValueOnce(new HabitNotFoundError());
+			const res = await del(`?habitId=${HABIT_ID}&date=${TODAY}`);
 			expect(res.status).toBe(404);
 		});
 	});

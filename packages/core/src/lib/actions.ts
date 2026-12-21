@@ -12,7 +12,9 @@ export type ActionType =
 	| "reviewed"
 	| "groomed"
 	| "processed"
-	| "pending";
+	| "pending"
+	| "check_in"
+	| "undo_check_in";
 
 export type EntityType = "task" | "project" | "goal" | "milestone" | "habit";
 

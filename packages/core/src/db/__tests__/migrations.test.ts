@@ -55,4 +55,24 @@ describe("migrations", () => {
 			/"habit_freeze_periods_habit_id_habits_id_fk" FOREIGN KEY \("habit_id"\) REFERENCES "public"\."habits"\("id"\) ON DELETE cascade/,
 		);
 	});
+
+	it("ship the Check-in table, its unique date index, the cascade and the check_in/undo_check_in action types", () => {
+		const sql = readdirSync(drizzleDir)
+			.filter((f) => f.endsWith(".sql"))
+			.map((f) => readFileSync(join(drizzleDir, f), "utf8"))
+			.join("\n");
+		expect(sql).toContain('CREATE TABLE "habit_check_ins"');
+		expect(sql).toContain(
+			'CREATE UNIQUE INDEX "habit_check_ins_habit_id_date_idx" ON "habit_check_ins" USING btree ("habit_id","date")',
+		);
+		expect(sql).toMatch(
+			/"habit_check_ins_habit_id_habits_id_fk" FOREIGN KEY \("habit_id"\) REFERENCES "public"\."habits"\("id"\) ON DELETE cascade/,
+		);
+		expect(sql).toContain(
+			'ALTER TYPE "public"."action_type" ADD VALUE \'check_in\'',
+		);
+		expect(sql).toContain(
+			'ALTER TYPE "public"."action_type" ADD VALUE \'undo_check_in\'',
+		);
+	});
 });

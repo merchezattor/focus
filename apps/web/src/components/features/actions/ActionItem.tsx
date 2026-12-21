@@ -16,6 +16,7 @@ import {
 	Search,
 	Trash2,
 	Type,
+	Undo2,
 	User,
 	Wrench,
 } from "lucide-react";
@@ -76,6 +77,10 @@ export function ActionItem({ action }: ActionItemProps) {
 				return <CheckCircle2 className="h-4 w-4 text-green-600" />;
 			case "uncomplete":
 				return <Circle className="h-4 w-4 text-gray-500" />;
+			case "check_in":
+				return <CheckCircle2 className="h-4 w-4 text-green-600" />;
+			case "undo_check_in":
+				return <Undo2 className="h-4 w-4 text-gray-500" />;
 			case "reviewed":
 				return <Search className="h-4 w-4 text-purple-500" />;
 			case "groomed":
@@ -181,6 +186,20 @@ export function ActionItem({ action }: ActionItemProps) {
 					return <>Completed {wrapLink(entityLabel)}</>;
 				case "uncomplete":
 					return <>Uncompleted {wrapLink(entityLabel)}</>;
+				case "check_in":
+					return (
+						<>
+							Checked in {wrapLink(entityLabel)}
+							{action.changes?.date ? ` (${action.changes.date})` : ""}
+						</>
+					);
+				case "undo_check_in":
+					return (
+						<>
+							Undid Check-in for {wrapLink(entityLabel)}
+							{action.changes?.date ? ` (${action.changes.date})` : ""}
+						</>
+					);
 				case "reviewed":
 					return <>Reviewed {wrapLink(entityLabel)}</>;
 				case "groomed":
