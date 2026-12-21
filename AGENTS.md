@@ -32,6 +32,11 @@ A question for the author gets `needs-info` instead.
 `CODING_STANDARDS.md` is what a pull request review holds a change to: read it before you write
 code, and when you review.
 
+The pull request review is the `Claude Code Review` workflow. It runs on every push to a non-draft
+pull request from this repository, posts [P0] and [P1] findings inline with one summary, and
+requests changes on any [P0] or gate weakening (`CODING_STANDARDS.md`, "Gates"). It never approves.
+A fix is a new push: the review runs again on the new head.
+
 ## Working a ticket
 
 1. Take a `ready-for-agent` issue whose blockers are all closed and that has no assignee. Assign

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -254,7 +254,13 @@ describe("callers of the old pnpm check", () => {
 });
 
 describe("the Claude PR review prompt", () => {
-	const wf = read(".github/workflows/claude-review.yml");
+	const wf = read(".github/workflows/claude-code-review.yml");
+	const prompt = wf.slice(wf.indexOf("prompt: |"), wf.indexOf("claude_args:"));
+	const flat = prompt.replace(/\s+/g, " ");
+	const allowed = wf.match(/--allowedTools "([^"]*)"/);
+	const tools = (allowed?.[1] ?? "").split(",");
+	const prNumber = "${{ github.event.pull_request.number }}";
+	const requestChanges = `Bash(gh pr review ${prNumber} --request-changes:*)`;
 
 	it("reads AGENTS.md and CODING_STANDARDS.md", () => {
 		expect(wf).toContain("AGENTS.md");
@@ -264,5 +270,144 @@ describe("the Claude PR review prompt", () => {
 	it("no longer reads CLAUDE.md or its Code review section", () => {
 		expect(wf).not.toContain("CLAUDE.md");
 		expect(wf).not.toContain('"Code review"');
+	});
+
+	it("is named Claude Code Review, which auto-merge keys on", () => {
+		expect(wf).toMatch(/^name: Claude Code Review$/m);
+	});
+
+	it("runs on opened, synchronize, ready_for_review and reopened", () => {
+		const types = wf.match(/^ {4}types: \[(.*)\]\s*$/m);
+		expect(types, "pull_request types").not.toBeNull();
+		const listed = types?.[1].split(",").map((s) => s.trim());
+		expect(new Set(listed)).toEqual(
+			new Set(["opened", "synchronize", "ready_for_review", "reopened"]),
+		);
+	});
+
+	it("cancels the review still running when a new push arrives", () => {
+		expect(wf).toMatch(
+			/^concurrency:\n {2}group: .*github\.event\.pull_request\.number.*\n {2}cancel-in-progress: true$/m,
+		);
+	});
+
+	it("skips drafts and pull requests from forks", () => {
+		expect(wf).toContain("github.event.pull_request.draft == false");
+		expect(wf).toContain(
+			"github.event.pull_request.head.repo.full_name == github.repository",
+		);
+	});
+
+	it("keeps the OIDC check: id-token write, and no github_token to bypass it", () => {
+		expect(wf).toMatch(/^ {6}id-token: write$/m);
+		expect(wf).not.toContain("github_token");
+	});
+
+	it("allows only read tools, comments and request-changes on this pull request", () => {
+		expect(allowed, "--allowedTools").not.toBeNull();
+		expect(new Set(tools)).toEqual(
+			new Set([
+				"mcp__github_inline_comment__create_inline_comment",
+				"Bash(gh pr comment:*)",
+				"Bash(gh pr diff:*)",
+				"Bash(gh pr view:*)",
+				requestChanges,
+				"Bash(gh issue view:*)",
+				"Read",
+				"Glob",
+				"Grep",
+			]),
+		);
+		expect(tools.filter((t) => t.includes("gh pr review"))).toEqual([
+			requestChanges,
+		]);
+	});
+
+	it("never approves: no approve in the tools, and the prompt says so", () => {
+		expect(tools.join(",")).not.toMatch(/approve/i);
+		expect(wf).not.toContain("--approve");
+		expect(flat).toContain("Never approve");
+	});
+
+	it("reads the ADRs and the closed issue, and flags unmet acceptance criteria", () => {
+		expect(flat).toContain("docs/adr/");
+		expect(flat).not.toContain("docs/specs");
+		expect(flat).toContain("gh issue view");
+		expect(flat).toContain("acceptance criterion");
+	});
+
+	it("reviews only the lines the diff touches and does not repeat posted findings", () => {
+		expect(flat).toContain("gh pr diff");
+		expect(flat).toContain("gh pr view");
+		expect(flat).toContain("--comments");
+		expect(flat).toContain("do not repeat a finding");
+	});
+
+	it("tags inline findings [P0] or [P1] and ends with one summary comment", () => {
+		expect(flat).toContain("mcp__github_inline_comment__create_inline_comment");
+		expect(flat).toContain("[P0]");
+		expect(flat).toContain("[P1]");
+		expect(flat).toContain("gh pr comment");
+	});
+
+	it.each([
+		[
+			"a clean change gets a summary and no verdict",
+			["No blocking issues found."],
+		],
+		[
+			"P1 findings alone stay inline comments",
+			["[P1]", "do not request changes for [P1] findings alone"],
+		],
+		["a P0 finding requests changes", ["[P0]", "at least one [P0] finding"]],
+		[
+			"a skipped or focused test requests changes even with a stated reason",
+			[
+				"`it.skip`",
+				"`describe.skip`",
+				"`test.skip`",
+				"`.todo`",
+				"`.only`",
+				"`test.fixme`",
+				"even when the pull request gives a reason",
+			],
+		],
+		[
+			"a deleted test or test file requests changes, read from the deleted lines",
+			["a removed test file or test", "Deleted lines count"],
+		],
+		[
+			"a loosened biome.json or tsconfig requests changes",
+			["`biome.json`", "`tsconfig*.json`"],
+		],
+		[
+			"a new push is reviewed again without repeating posted findings",
+			["do not repeat a finding that is already posted"],
+		],
+	])("states the verdict rule: %s", (_row, phrases) => {
+		for (const phrase of phrases) {
+			expect(flat, phrase).toContain(phrase);
+		}
+		expect(flat).toContain(`gh pr review ${prNumber} --request-changes --body`);
+	});
+
+	it("is the only Claude workflow that reviews pull requests, replacing claude-review.yml", () => {
+		expect(existsSync(join(root, ".github/workflows/claude-review.yml"))).toBe(
+			false,
+		);
+		const reviewers = readdirSync(join(root, ".github/workflows")).filter(
+			(f) =>
+				f.endsWith(".yml") &&
+				read(`.github/workflows/${f}`).includes("claude-code-action") &&
+				/^ {2}pull_request:\s*$/m.test(read(`.github/workflows/${f}`)),
+		);
+		expect(reviewers).toEqual(["claude-code-review.yml"]);
+	});
+
+	it("describes the pull request review in AGENTS.md", () => {
+		const agents = read("AGENTS.md");
+		expect(agents).toContain("`Claude Code Review`");
+		expect(agents).toContain("requests changes");
+		expect(agents).toContain("never approves");
 	});
 });
