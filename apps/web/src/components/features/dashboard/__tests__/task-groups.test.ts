@@ -171,9 +171,4 @@ describe("getNextTasksByProjectType", () => {
 		expect(result.board).toEqual([]);
 		expect(result.list).toEqual([]);
 	});
-
-	// Skipped until the grouping rules for archived projects are settled.
-	it.skip("groups tasks of archived projects last", () => {
-		expect(true).toBe(false);
-	});
 });
