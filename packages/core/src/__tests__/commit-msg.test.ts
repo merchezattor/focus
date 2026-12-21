@@ -1,10 +1,12 @@
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	copyFileSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -78,10 +80,8 @@ function mustGit(cwd: string, ...args: string[]): string {
 	return r.stdout;
 }
 
-/** A fresh repo whose commit-msg hook is the real script. */
 function repo(): string {
-	const dir = tempDir();
-	mustGit(dir, "init", "-q", "-b", "main");
+	const dir = emptyRepo();
 	const hooks = join(dir, ".hook-bin");
 	mkdirSync(hooks);
 	const hook = join(hooks, "commit-msg");
@@ -109,8 +109,15 @@ function repo(): string {
 	return dir;
 }
 
-/** Runs the script on a message file, as the hook does. */
-function check(message: string, cwd = tempDir()) {
+// The script asks git whether a merge is under way, and git looks in the repo around its cwd.
+// A bare scratch dir sits inside this checkout, so it would read this checkout's MERGE_HEAD.
+function emptyRepo(): string {
+	const dir = tempDir();
+	mustGit(dir, "init", "-q", "-b", "main");
+	return dir;
+}
+
+function check(message: string, cwd = emptyRepo()) {
 	const file = join(tempDir(), "COMMIT_EDITMSG");
 	writeFileSync(file, message);
 	return spawnSync("node", [script, file], {
@@ -120,7 +127,6 @@ function check(message: string, cwd = tempDir()) {
 	});
 }
 
-/** A repo with one commit on main. */
 function repoWithCommit(): string {
 	const dir = repo();
 	writeFileSync(join(dir, "a.txt"), "a\n");
@@ -195,6 +201,19 @@ describe("scripts/commit-msg.mjs on a message file", () => {
 	it("accepts fixup! and squash! subjects", () => {
 		expect(check("fixup! Add the hook\n").status).toBe(0);
 		expect(check("squash! Add the hook\n").status).toBe(0);
+	});
+
+	it("does not read a MERGE_HEAD of a repo outside the one it runs in", () => {
+		const outer = emptyRepo();
+		writeFileSync(join(outer, ".git/MERGE_HEAD"), `${"0".repeat(40)}\n`);
+		const nested = join(outer, "nested");
+		mkdirSync(nested);
+
+		// With no repo of its own, the nested dir is mid-merge as far as git can tell.
+		expect(check("Add the hook\n", nested).status).toBe(0);
+
+		mustGit(nested, "init", "-q", "-b", "main");
+		expect(check("Add the hook\n", nested).status).toBe(1);
 	});
 
 	it("refuses an empty message", () => {
@@ -292,11 +311,16 @@ describe("scripts/commit-msg.mjs as the hook of real git commits", () => {
 
 describe("the commit-msg hook in this repo", () => {
 	const lefthook = join(root, "node_modules/.bin/lefthook");
+	// Lefthook runs in a repo of its own, as the script asks git about the repo around its cwd. It
+	// gets this repo's lefthook.yml and scripts, so the real wiring is what runs.
 	const run = (message: string) => {
+		const dir = emptyRepo();
+		copyFileSync(join(root, "lefthook.yml"), join(dir, "lefthook.yml"));
+		symlinkSync(join(root, "scripts"), join(dir, "scripts"));
 		const file = join(tempDir(), "COMMIT_EDITMSG");
 		writeFileSync(file, message);
 		return spawnSync(lefthook, ["run", "commit-msg", file], {
-			cwd: root,
+			cwd: dir,
 			env: sealedEnv(),
 			encoding: "utf8",
 		});
