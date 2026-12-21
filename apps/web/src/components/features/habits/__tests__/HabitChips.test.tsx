@@ -117,6 +117,7 @@ describe("HabitChips", () => {
 			expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
 				habitId: "h1",
 				date: "2026-12-21",
+				today: "2026-12-21",
 			});
 			const chip = screen.getByRole("button", { name: /Meditate/ });
 			expect(chip).toHaveTextContent("🧘 Meditate · 13");
@@ -136,7 +137,7 @@ describe("HabitChips", () => {
 
 			await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
 			expect(fetchMock.mock.calls[1][0]).toBe(
-				"/api/habits/check-ins?habitId=h1&date=2026-12-21",
+				"/api/habits/check-ins?habitId=h1&date=2026-12-21&today=2026-12-21",
 			);
 			expect(fetchMock.mock.calls[1][1].method).toBe("DELETE");
 			const chip = screen.getByRole("button", { name: /Meditate/ });
@@ -153,7 +154,7 @@ describe("HabitChips", () => {
 			await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 			expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
 			expect(fetchMock.mock.calls[0][0]).toContain(
-				"habitId=h2&date=2026-12-21",
+				"habitId=h2&date=2026-12-21&today=2026-12-21",
 			);
 			expect(screen.getByRole("button", { name: /Read/ })).toHaveTextContent(
 				"📚 Read · 2",
@@ -167,9 +168,9 @@ describe("HabitChips", () => {
 			vi.setSystemTime(new Date(2026, 11, 21, 23, 59, 59));
 			await user.click(screen.getByRole("button", { name: /Meditate/ }));
 			await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-			expect(JSON.parse(fetchMock.mock.calls[0][1].body).date).toBe(
-				"2026-12-21",
-			);
+			const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+			expect(body.date).toBe("2026-12-21");
+			expect(body.today).toBe("2026-12-21");
 		});
 
 		it("never touches another Habit", async () => {

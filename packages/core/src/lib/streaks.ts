@@ -1,4 +1,5 @@
 import type { HabitStatus } from "../types/habit";
+import { dayNumber } from "./local-dates";
 
 /**
  * Streak math (ADR 0006 §4): reads only Check-ins and Freeze periods. Dates
@@ -17,13 +18,6 @@ export interface StreakSummary {
 	streak: number;
 	longestStreak: number;
 	checkedInToday: boolean;
-}
-
-const DAY_MS = 86_400_000;
-
-function dayNumber(date: string): number {
-	const [y, m, d] = date.split("-").map(Number);
-	return Math.round(Date.UTC(y, m - 1, d) / DAY_MS);
 }
 
 export function computeStreak(input: {

@@ -7,7 +7,13 @@ vi.mock("../../db", () => ({ getDb: () => h.db }));
 vi.mock("../actions", () => ({ logAction: vi.fn() }));
 
 import { logAction } from "../actions";
-import { checkIn, readHabitStreaks, undoCheckIn } from "../check-ins";
+import {
+	checkIn,
+	FutureCheckInDateError,
+	readCheckIns,
+	readHabitStreaks,
+	undoCheckIn,
+} from "../check-ins";
 import { HabitNotFoundError } from "../habits";
 
 const USER = "user-123";
@@ -40,7 +46,7 @@ describe("checkIn", () => {
 
 	it("inserts one Check-in for the given local date, owned by the caller", async () => {
 		const queries = useDb([[habit], [{ id: "c1" }]]);
-		const result = await checkIn(HABIT_ID, DATE, USER);
+		const result = await checkIn(HABIT_ID, { date: DATE, today: DATE }, USER);
 		expect(result).toEqual({ created: true });
 		expect(ops(queries)).toEqual(["select habits", "insert habit_check_ins"]);
 		expect(queries[1].values).toMatchObject({
@@ -52,42 +58,71 @@ describe("checkIn", () => {
 
 	it("looks the Habit up by id AND owner before writing", async () => {
 		const queries = useDb([[habit], [{ id: "c1" }]]);
-		await checkIn(HABIT_ID, DATE, USER);
+		await checkIn(HABIT_ID, { date: DATE, today: DATE }, USER);
 		expectScopedToUser(queries[0]);
 		expect(queries[0].params).toContain(HABIT_ID);
 	});
 
 	it("lets the database decide duplicates: ON CONFLICT DO NOTHING on (habit_id, date)", async () => {
 		const queries = useDb([[habit], [{ id: "c1" }]]);
-		await checkIn(HABIT_ID, DATE, USER);
+		await checkIn(HABIT_ID, { date: DATE, today: DATE }, USER);
 		expect(queries[1].onConflictDoNothing).toEqual(["habit_id", "date"]);
 	});
 
 	it("a repeat Check-in returns created:false and logs nothing", async () => {
 		useDb([[habit], []]);
-		const result = await checkIn(HABIT_ID, DATE, USER);
+		const result = await checkIn(HABIT_ID, { date: DATE, today: DATE }, USER);
 		expect(result).toEqual({ created: false });
 		expect(logAction).not.toHaveBeenCalled();
 	});
 
 	it("rejects another user's Habit, writing and logging nothing", async () => {
 		const queries = useDb([[]]);
-		await expect(checkIn(OTHER_HABIT, DATE, USER)).rejects.toBeInstanceOf(
-			HabitNotFoundError,
-		);
+		await expect(
+			checkIn(OTHER_HABIT, { date: DATE, today: DATE }, USER),
+		).rejects.toBeInstanceOf(HabitNotFoundError);
 		expect(ops(queries)).toEqual(["select habits"]);
 		expect(logAction).not.toHaveBeenCalled();
 	});
 
-	it("takes any date as given, including one before the Habit existed", async () => {
+	it("takes any past date, including one before the Habit existed", async () => {
 		const queries = useDb([[habit], [{ id: "c1" }]]);
-		await checkIn(HABIT_ID, "2019-01-01", USER);
+		await checkIn(HABIT_ID, { date: "2019-01-01", today: DATE }, USER);
 		expect(queries[1].values).toMatchObject({ date: "2019-01-01" });
+	});
+
+	it("accepts today itself", async () => {
+		const queries = useDb([[habit], [{ id: "c1" }]]);
+		await checkIn(HABIT_ID, { date: DATE, today: DATE }, USER);
+		expect(ops(queries)).toEqual(["select habits", "insert habit_check_ins"]);
+	});
+
+	it("refuses a date after the client's today, writing and logging nothing", async () => {
+		const queries = useDb([[habit], [{ id: "c1" }]]);
+		await expect(
+			checkIn(HABIT_ID, { date: "2026-12-22", today: DATE }, USER),
+		).rejects.toBeInstanceOf(FutureCheckInDateError);
+		expect(queries).toEqual([]);
+		expect(logAction).not.toHaveBeenCalled();
+	});
+
+	it("logs a backfilled Check-in like one from Today, with its own date", async () => {
+		useDb([[habit], [{ id: "c1" }]]);
+		await checkIn(HABIT_ID, { date: "2026-12-01", today: DATE }, USER);
+		expect(logAction).toHaveBeenCalledWith(
+			expect.objectContaining({
+				entityId: HABIT_ID,
+				entityType: "habit",
+				actionType: "check_in",
+				actorType: "user",
+				changes: { date: "2026-12-01" },
+			}),
+		);
 	});
 
 	it("logs a habit check_in with the user as actor", async () => {
 		useDb([[habit], [{ id: "c1" }]]);
-		await checkIn(HABIT_ID, DATE, USER);
+		await checkIn(HABIT_ID, { date: DATE, today: DATE }, USER);
 		expect(logAction).toHaveBeenCalledWith(
 			expect.objectContaining({
 				entityId: HABIT_ID,
@@ -104,7 +139,13 @@ describe("checkIn", () => {
 
 	it("logs an agent actor with its token name", async () => {
 		useDb([[habit], [{ id: "c1" }]]);
-		await checkIn(HABIT_ID, DATE, USER, "agent", "claude");
+		await checkIn(
+			HABIT_ID,
+			{ date: DATE, today: DATE },
+			USER,
+			"agent",
+			"claude",
+		);
 		expect(logAction).toHaveBeenCalledWith(
 			expect.objectContaining({
 				actionType: "check_in",
@@ -122,7 +163,11 @@ describe("undoCheckIn", () => {
 
 	it("deletes only that Habit's Check-in on that date, scoped to the caller", async () => {
 		const queries = useDb([[habit], [{ id: "c1" }]]);
-		const result = await undoCheckIn(HABIT_ID, DATE, USER);
+		const result = await undoCheckIn(
+			HABIT_ID,
+			{ date: DATE, today: DATE },
+			USER,
+		);
 		expect(result).toEqual({ removed: true });
 		expect(ops(queries)).toEqual(["select habits", "delete habit_check_ins"]);
 		expectScopedToUser(queries[0]);
@@ -132,25 +177,55 @@ describe("undoCheckIn", () => {
 		);
 	});
 
+	it("refuses a date after the client's today, deleting and logging nothing", async () => {
+		const queries = useDb([[habit], [{ id: "c1" }]]);
+		await expect(
+			undoCheckIn(HABIT_ID, { date: "2026-12-22", today: DATE }, USER),
+		).rejects.toBeInstanceOf(FutureCheckInDateError);
+		expect(queries).toEqual([]);
+		expect(logAction).not.toHaveBeenCalled();
+	});
+
+	it("undoes a backfilled past date and logs it with that date", async () => {
+		useDb([[habit], [{ id: "c1" }]]);
+		await undoCheckIn(HABIT_ID, { date: "2026-12-01", today: DATE }, USER);
+		expect(logAction).toHaveBeenCalledWith(
+			expect.objectContaining({
+				actionType: "undo_check_in",
+				changes: { date: "2026-12-01" },
+			}),
+		);
+	});
+
 	it("undoing a date with no Check-in removes nothing and logs nothing", async () => {
 		useDb([[habit], []]);
-		const result = await undoCheckIn(HABIT_ID, DATE, USER);
+		const result = await undoCheckIn(
+			HABIT_ID,
+			{ date: DATE, today: DATE },
+			USER,
+		);
 		expect(result).toEqual({ removed: false });
 		expect(logAction).not.toHaveBeenCalled();
 	});
 
 	it("rejects another user's Habit, deleting and logging nothing", async () => {
 		const queries = useDb([[]]);
-		await expect(undoCheckIn(OTHER_HABIT, DATE, USER)).rejects.toBeInstanceOf(
-			HabitNotFoundError,
-		);
+		await expect(
+			undoCheckIn(OTHER_HABIT, { date: DATE, today: DATE }, USER),
+		).rejects.toBeInstanceOf(HabitNotFoundError);
 		expect(ops(queries)).toEqual(["select habits"]);
 		expect(logAction).not.toHaveBeenCalled();
 	});
 
 	it("logs a habit undo_check_in with the actor", async () => {
 		useDb([[habit], [{ id: "c1" }]]);
-		await undoCheckIn(HABIT_ID, DATE, USER, "agent", "claude");
+		await undoCheckIn(
+			HABIT_ID,
+			{ date: DATE, today: DATE },
+			USER,
+			"agent",
+			"claude",
+		);
 		expect(logAction).toHaveBeenCalledWith(
 			expect.objectContaining({
 				entityId: HABIT_ID,
@@ -167,13 +242,46 @@ describe("undoCheckIn", () => {
 
 	it("logs a user actor by default", async () => {
 		useDb([[habit], [{ id: "c1" }]]);
-		await undoCheckIn(HABIT_ID, DATE, USER);
+		await undoCheckIn(HABIT_ID, { date: DATE, today: DATE }, USER);
 		expect(logAction).toHaveBeenCalledWith(
 			expect.objectContaining({
 				actionType: "undo_check_in",
 				actorType: "user",
 			}),
 		);
+	});
+});
+
+describe("readCheckIns", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it("reads Check-ins in the date range, scoped to the caller", async () => {
+		const rows = [
+			{ habitId: HABIT_ID, date: "2026-12-01" },
+			{ habitId: OTHER_HABIT, date: "2026-12-02" },
+		];
+		const queries = useDb([rows]);
+		const result = await readCheckIns(USER, {
+			from: "2026-12-01",
+			to: "2026-12-31",
+		});
+		expect(result).toEqual(rows);
+		expect(ops(queries)).toEqual(["select habit_check_ins"]);
+		expectScopedToUser(queries[0]);
+		expect(queries[0].params).toEqual(
+			expect.arrayContaining(["2026-12-01", "2026-12-31"]),
+		);
+		expect(queries[0].where).toContain('"habit_check_ins"."date" >=');
+		expect(queries[0].where).toContain('"habit_check_ins"."date" <=');
+	});
+
+	it("does not look at the Habit's status, so Frozen and Archived Check-ins show", async () => {
+		const queries = useDb([[]]);
+		await readCheckIns(USER, { from: "2026-12-01", to: "2026-12-31" });
+		expect(queries[0].where).not.toContain("status");
+		expect(ops(queries)).toEqual(["select habit_check_ins"]);
 	});
 });
 
@@ -221,6 +329,25 @@ describe("readHabitStreaks", () => {
 		]);
 		const result = await readHabitStreaks(USER, DATE);
 		expect(result[HABIT_ID].streak).toBe(10);
+	});
+
+	it("counts backfilled Check-ins from before the Habit existed in Streak and Longest streak", async () => {
+		// The Habit was made on the 21st; 2026-11-25..2026-12-20 were backfilled.
+		const backfilled = [
+			...Array.from({ length: 6 }, (_, i) => ({
+				habitId: HABIT_ID,
+				date: `2026-11-${25 + i}`,
+			})),
+			...days(1, 20),
+		];
+		useDb([[{ id: HABIT_ID, status: "working" }], backfilled, []]);
+		const result = await readHabitStreaks(USER, DATE);
+		expect(result[HABIT_ID]).toEqual({
+			streak: 26,
+			longestStreak: 26,
+			checkedInToday: false,
+			checkInCount: 26,
+		});
 	});
 
 	it("does not mix up Habits", async () => {

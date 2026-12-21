@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { reportCheckInFailure, sendCheckIn } from "@/lib/check-ins";
 import { toLocalDateString } from "@/lib/local-date";
 import type { Habit, HabitStreak } from "@/types";
 
@@ -67,27 +67,15 @@ export function HabitChips({ habits, streaks }: HabitChipsProps) {
 		}));
 		setBusy((prev) => ({ ...prev, [habit.id]: true }));
 		try {
-			const res = checking
-				? await fetch("/api/habits/check-ins", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ habitId: habit.id, date }),
-					})
-				: await fetch(
-						`/api/habits/check-ins?habitId=${encodeURIComponent(habit.id)}&date=${date}`,
-						{ method: "DELETE" },
-					);
-			if (!res.ok) throw new Error("Check-in request failed");
+			// Today's own date is also `today`: the server refuses dates after it.
+			await sendCheckIn({ habitId: habit.id, date, today: date, checking });
 			router.refresh();
 		} catch (error) {
-			console.error(error);
 			setOptimistic((prev) => {
 				const { [habit.id]: _failed, ...rest } = prev;
 				return previous ? { ...rest, [habit.id]: previous } : rest;
 			});
-			toast.error(
-				checking ? "Failed to save Check-in" : "Failed to undo Check-in",
-			);
+			reportCheckInFailure(error, checking);
 		} finally {
 			setBusy((prev) => ({ ...prev, [habit.id]: false }));
 		}

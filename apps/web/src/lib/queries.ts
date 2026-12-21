@@ -3,6 +3,7 @@ import type { ProjectStat } from "@/lib/storage";
 import type {
 	Goal,
 	Habit,
+	HabitCheckIn,
 	HabitStreak,
 	Milestone,
 	Project,
@@ -51,9 +52,15 @@ export const goalsQuery = () =>
 		queryFn: () => apiGet<{ goals: Goal[] }>("/api/goals").then((d) => d.goals),
 	});
 
+/**
+ * Every Habit query shares the `["habits"]` key prefix, so one invalidation of
+ * it refreshes the Habits, their Streaks and the calendar's Check-ins.
+ */
+export const HABITS_QUERY_KEY = ["habits"] as const;
+
 export const habitsQuery = () =>
 	queryOptions({
-		queryKey: ["habits"],
+		queryKey: HABITS_QUERY_KEY,
 		queryFn: () =>
 			apiGet<{ habits: Habit[] }>("/api/habits").then((d) => d.habits),
 	});
@@ -61,11 +68,21 @@ export const habitsQuery = () =>
 /** `today` is the user's local date; the server has no clock of its own. */
 export const habitStreaksQuery = (today: string) =>
 	queryOptions({
-		queryKey: ["habits", "streaks", today],
+		queryKey: [...HABITS_QUERY_KEY, "streaks", today],
 		queryFn: () =>
 			apiGet<{ streaks: Record<string, HabitStreak> }>(
 				`/api/habits/streaks?today=${encodeURIComponent(today)}`,
 			).then((d) => d.streaks),
+	});
+
+/** The Check-ins from `from` to `to`, local dates (YYYY-MM-DD), both included. */
+export const habitCheckInsQuery = (from: string, to: string) =>
+	queryOptions({
+		queryKey: [...HABITS_QUERY_KEY, "check-ins", from, to],
+		queryFn: () =>
+			apiGet<{ checkIns: HabitCheckIn[] }>(
+				`/api/habits/check-ins?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+			).then((d) => d.checkIns),
 	});
 
 export const milestonesQuery = () =>

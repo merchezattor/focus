@@ -195,9 +195,19 @@ const OutOfBoundsDay = ({ day }: OutOfBoundsDayProps) => (
 export interface CalendarBodyProps {
 	features: Feature[];
 	children: (props: { feature: Feature }) => ReactNode;
+	/**
+	 * Extra content for each day of the visible month, shown under the day
+	 * number and above the day's features. It is not a feature: it does not
+	 * count towards the "+N more" limit.
+	 */
+	renderDay?: (date: Date) => ReactNode;
 }
 
-export const CalendarBody = ({ features, children }: CalendarBodyProps) => {
+export const CalendarBody = ({
+	features,
+	children,
+	renderDay,
+}: CalendarBodyProps) => {
 	const [month] = useCalendarMonth();
 	const [year] = useCalendarYear();
 	const { startDay } = useContext(CalendarContext);
@@ -273,6 +283,7 @@ export const CalendarBody = ({ features, children }: CalendarBodyProps) => {
 				key={day}
 			>
 				<span className="font-medium">{day}</span>
+				{renderDay?.(new Date(year, month, day))}
 				<div className="flex flex-col gap-1 mt-1">
 					{featuresForDay.slice(0, 3).map((feature) => children({ feature }))}
 				</div>
@@ -424,10 +435,20 @@ export const CalendarDatePagination = ({
 
 	return (
 		<div className={cn("flex items-center gap-2", className)}>
-			<Button onClick={handlePreviousMonth} size="icon" variant="ghost">
+			<Button
+				aria-label="Previous month"
+				onClick={handlePreviousMonth}
+				size="icon"
+				variant="ghost"
+			>
 				<ChevronLeft size={16} />
 			</Button>
-			<Button onClick={handleNextMonth} size="icon" variant="ghost">
+			<Button
+				aria-label="Next month"
+				onClick={handleNextMonth}
+				size="icon"
+				variant="ghost"
+			>
 				<ChevronRight size={16} />
 			</Button>
 		</div>

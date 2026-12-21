@@ -11,6 +11,7 @@
 		"./actions": "./src/lib/actions.ts",
 		"./habits": "./src/lib/habits.ts",
 		"./check-ins": "./src/lib/check-ins.ts",
+		"./local-dates": "./src/lib/local-dates.ts",
 		"./crypto": "./src/lib/crypto.ts",
 		"./rate-limit": "./src/lib/rate-limit.ts",
 		"./auth": "./src/lib/auth.ts",
