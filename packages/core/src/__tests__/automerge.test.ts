@@ -118,6 +118,23 @@ function grepError(): string {
 }
 const sameFd = (text: string) => text.replace(/\/dev\/fd\/\d+/g, "/dev/fd/N");
 
+/** A workflow run on the head commit, as the workflow runs API returns it. */
+const run = (
+	id: number,
+	status: string,
+	conclusion: string | null,
+	name = "CI",
+	runNumber = id,
+) => ({
+	id,
+	name,
+	status,
+	conclusion,
+	run_number: runNumber,
+	head_sha: HEAD,
+	event: "pull_request",
+});
+
 describe("automerge.yml triggers and wiring", () => {
 	const ciName = read(".github/workflows/ci.yml").match(/^name: (.+)$/m)?.[1];
 	const reviewName = read(".github/workflows/claude-code-review.yml").match(
@@ -669,21 +686,6 @@ describe("review_hold", () => {
 });
 
 describe("CI runs", () => {
-	const run = (
-		id: number,
-		status: string,
-		conclusion: string | null,
-		name = "CI",
-		runNumber = id,
-	) => ({
-		id,
-		name,
-		status,
-		conclusion,
-		run_number: runNumber,
-		head_sha: HEAD,
-		event: "pull_request",
-	});
 	const runsHold = (runs: unknown[]) =>
 		out(sh(["ci_runs_hold"], `ci_runs_hold ${HEAD}`, JSON.stringify(runs)));
 	const newestId = (runs: unknown[]) =>
@@ -1021,7 +1023,8 @@ describe("the gate's order and merge", () => {
 
 // A gh that answers from fixture JSON, so gate() runs as the job runs it. It lives in the test
 // file and in a temp dir that is first on PATH. `pr view` answers with the "pr view" fixture, run
-// through the --jq expression if there is one; `api <path>` with the fixture named by the path;
+// through the --jq expression if there is one, and once a merge was tried with the "pr view after
+// merge" fixture; `api <path>` with the fixture named by the path;
 // `pr merge` succeeds, or fails with the "merge error" fixture on stderr. A path without a fixture
 // fails the call, so the gate can't read something the test did not say. Every call is logged.
 const FAKE_GH = `#!/usr/bin/env bash
@@ -1038,8 +1041,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 case $cmd in
-  " pr view "*) key="pr view" ;;
+  " pr view "*)
+    key="pr view"
+    if [ -e "$FAKE_GH/merge-attempted" ]; then key="pr view after merge"; fi ;;
   " pr merge "*)
+    touch "$FAKE_GH/merge-attempted"
     merge_error=$(jq -r '."merge error" // empty' "$FAKE_GH/routes.json")
     if [ -n "$merge_error" ]; then echo "$merge_error" >&2; exit 1; fi
     echo "merged"; exit 0 ;;
@@ -1069,20 +1075,6 @@ describe("gate(), run by the job's own script against a fake gh", () => {
 	const jobsOf = (runId: number) =>
 		api(`actions/runs/${runId}/jobs?per_page=100`);
 
-	const ciRun = (
-		id: number,
-		runNumber: number,
-		status: string,
-		conclusion: string | null,
-	) => ({
-		id,
-		name: "CI",
-		status,
-		conclusion,
-		run_number: runNumber,
-		head_sha: HEAD,
-		event: "pull_request",
-	});
 	/** The jobs of a CI run: its `ci-ok`, whose check run has the given id. */
 	const ciJobs = (checkRunId: number, conclusion: string | null) => ({
 		jobs: [
@@ -1122,7 +1114,7 @@ describe("gate(), run by the job's own script against a fake gh", () => {
 		],
 		[RUNS]: {
 			workflow_runs: [
-				ciRun(101, 6, "completed", "success"),
+				run(101, "completed", "success", "CI", 6),
 				{
 					id: 200,
 					name: "Claude Code Review",
@@ -1208,10 +1200,21 @@ describe("gate(), run by the job's own script against a fake gh", () => {
 	});
 
 	it("does not hold for gate files when no changed file matches any pattern", () => {
-		// grep exits 1 for no match: the baseline's README.md matches nothing and the PR merges.
-		const r = job(passing());
+		// grep exits 1 for no match. These paths come near a pattern each and match none.
+		const r = job(
+			passing({
+				[api("pulls/7/files")]: [
+					{ filename: "docs/AGENTS.md.bak" },
+					{ filename: "src/AGENTS.md" },
+					{ filename: "my-package.json" },
+					{ filename: "apps/web/src/x.github/y" },
+				],
+			}),
+		);
+		expect(r.status, r.stderr).toBe(0);
 		expect(r.stdout).not.toContain("gate files");
 		expect(r.stdout).toContain(merged);
+		expect(r.merges).toEqual([mergeCall]);
 	});
 
 	it("still holds a pull request that changes a gate file", () => {
@@ -1231,8 +1234,8 @@ describe("gate(), run by the job's own script against a fake gh", () => {
 			passing({
 				[RUNS]: {
 					workflow_runs: [
-						ciRun(101, 6, "completed", "success"),
-						ciRun(300, 5, "completed", "cancelled"),
+						run(101, "completed", "success", "CI", 6),
+						run(300, "completed", "cancelled", "CI", 5),
 					],
 				},
 				[jobsOf(101)]: ciJobs(1010, "success"),
@@ -1255,8 +1258,8 @@ describe("gate(), run by the job's own script against a fake gh", () => {
 			passing({
 				[RUNS]: {
 					workflow_runs: [
-						ciRun(101, 6, "completed", "success"),
-						ciRun(300, 5, "completed", "cancelled"),
+						run(101, "completed", "success", "CI", 6),
+						run(300, "completed", "cancelled", "CI", 5),
 					],
 				},
 				[jobsOf(300)]: ciJobs(3000, "cancelled"),
@@ -1281,8 +1284,8 @@ describe("gate(), run by the job's own script against a fake gh", () => {
 			passing({
 				[RUNS]: {
 					workflow_runs: [
-						ciRun(300, 5, "completed", "success"),
-						ciRun(101, 6, "completed", conclusion),
+						run(300, "completed", "success", "CI", 5),
+						run(101, "completed", conclusion, "CI", 6),
 					],
 				},
 				[jobsOf(101)]: ciJobs(1010, conclusion),
@@ -1299,8 +1302,8 @@ describe("gate(), run by the job's own script against a fake gh", () => {
 			passing({
 				[RUNS]: {
 					workflow_runs: [
-						ciRun(300, 5, "completed", "success"),
-						ciRun(101, 6, "in_progress", null),
+						run(300, "completed", "success", "CI", 5),
+						run(101, "in_progress", null, "CI", 6),
 					],
 				},
 			}),
@@ -1313,10 +1316,34 @@ describe("gate(), run by the job's own script against a fake gh", () => {
 	it("holds with 'merge refused' and gh's error, and does not crash the job, when GitHub refuses the merge", () => {
 		const error =
 			"GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)";
-		const r = job(passing({ "merge error": error }));
+		const r = job(
+			passing({
+				"merge error": error,
+				"pr view after merge": { state: "OPEN" },
+			}),
+		);
 		expect(r.status, r.stderr).toBe(0);
 		expect(r.stdout).toContain(notMerged(`merge refused: ${error}`));
 		expect(r.stdout).not.toContain("Merged #7");
+		expect(r.merges).toEqual([mergeCall]);
+	});
+
+	it("says it merged, with a warning, when only deleting the branch failed after the merge", () => {
+		const error =
+			"failed to delete remote branch t_fc0c56bf-automerge-fixes: HTTP 422: Reference does not exist";
+		const r = job(
+			passing({
+				"merge error": error,
+				"pr view after merge": { state: "MERGED" },
+			}),
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(merged);
+		expect(r.stdout).toContain(
+			`::warning title=Branch not deleted #7::${error}`,
+		);
+		expect(r.stdout).not.toContain("merge refused");
+		expect(r.stdout).not.toContain("Not merged");
 		expect(r.merges).toEqual([mergeCall]);
 	});
 

@@ -283,7 +283,14 @@ jobs:
             # --match-head-commit refuses if a commit landed after these checks, and a ruleset can
             # refuse too. Either holds with gh's message: it must not end the job without a notice.
             if ! merge_out=$(gh pr merge "$pr" -R "$REPO" --merge --delete-branch --match-head-commit "$sha" 2>&1); then
-              hold "$pr" "merge refused: $(tr '\n' ' ' <<<"$merge_out")"; return
+              # --delete-branch also fails after a merge that went through, when the branch can't
+              # be deleted: ask the pull request, and don't call a merged one refused. If gh
+              # can't say, it is held, as before.
+              if [ "$(gh pr view "$pr" -R "$REPO" --json state --jq .state 2>/dev/null || true)" = MERGED ]; then
+                echo "::warning title=Branch not deleted #$pr::$(tr '\n' ' ' <<<"$merge_out")"
+              else
+                hold "$pr" "merge refused: $(tr '\n' ' ' <<<"$merge_out")"; return
+              fi
             fi
             echo "::notice title=Merged #$pr::$sha"
           }
