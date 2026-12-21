@@ -124,6 +124,11 @@ Set at minimum:
   plain-LAN access still works.
 - `APP_PORT` / `APP_BIND` — host port and interface. Keep the bind on loopback.
 - `CGROUP_PARENT` — optional systemd slice that caps what the stack may use.
+- `FOCUS_TIMEZONE` — optional IANA timezone (default `Asia/Bangkok`) that decides
+  what "today" is for MCP agents: the future-date check on Check-ins, the date a
+  status change freezes a Habit on, and the date Streaks are counted to. The web
+  app sends its own local date and ignores it. An invalid name fails the MCP call
+  with a clear error. On our instance, set it in the stack's environment in Komodo.
 
 ```bash
 # 2. Build and start

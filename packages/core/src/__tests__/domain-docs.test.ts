@@ -53,4 +53,22 @@ describe("ADR 0006", () => {
 		expect(adr).toContain("activity log");
 		expect(adr).toMatch(/skip.*Check-in/i);
 	});
+
+	it("amends §3: MCP today comes from FOCUS_TIMEZONE, default Asia/Bangkok", () => {
+		expect(adr).toMatch(/^## Amendment 2026-12-21/m);
+		expect(adr).toContain("`FOCUS_TIMEZONE`");
+		expect(adr).toContain("`Asia/Bangkok`");
+	});
+});
+
+describe("FOCUS_TIMEZONE setting", () => {
+	it("is documented for deployment and passed to the api container", () => {
+		expect(read("docs/deployment.md")).toContain("`FOCUS_TIMEZONE`");
+		expect(read(".env.docker.example")).toContain(
+			"FOCUS_TIMEZONE=Asia/Bangkok",
+		);
+		expect(read("docker-compose.yml")).toMatch(
+			/FOCUS_TIMEZONE: \$\{FOCUS_TIMEZONE:-Asia\/Bangkok\}/,
+		);
+	});
 });

@@ -12,7 +12,7 @@ A Streak counts consecutive days with a Check-in, and it must skip the days a Ha
 
 1. Store Freeze periods per Habit, as their own record: a start date and an end date. An open period has no end date and means the Habit is Frozen now.
 2. A Habit going Working to Frozen starts a Freeze period. Leaving Frozen, for Working or for Archived, ends it. A Habit has an open Freeze period exactly when it is Frozen. Going Archived to Frozen also starts one.
-3. Dates are the user's local calendar dates. The client sends its local date with the status change. The server never uses its own clock or timezone for them.
+3. Dates are the user's local calendar dates. The web client sends its local date with the status change. The server never uses its own clock or timezone for them. The one exception is MCP, whose callers have no client to send a local date: there, "today" is the date now in the configured user timezone (`FOCUS_TIMEZONE`, default `Asia/Bangkok`), never UTC and never the host's timezone. See Amendment 2026-12-21.
 4. Streak math reads only Check-ins and Freeze periods.
 5. Deleting a Habit deletes its Freeze periods.
 
@@ -26,3 +26,13 @@ A Streak counts consecutive days with a Check-in, and it must skip the days a Ha
 
 - Derive Freeze periods from the activity log: this couples Streaks to an audit log that is read, marked and changed for other reasons.
 - Store frozen days as "skip" Check-ins: this writes one fake row per frozen day and muddies "days with a Check-in".
+
+## Amendment 2026-12-21: MCP "today"
+
+The MCP tools for Habits and Check-ins have no client to send a local date, so the server needs one "user today" for them. Focus is single-user, so it is one configured timezone, not a column per user.
+
+- `FOCUS_TIMEZONE` is an IANA timezone name and defaults to `Asia/Bangkok`. An invalid value fails the MCP call with a clear error. It is read through one core helper (`userToday` in `local-dates.ts`, `serverToday` in `user-time-zone.ts`), built on `Intl.DateTimeFormat` with the zone: no hardcoded offset.
+- Check in and Undo Check-in still require an explicit `date`. A date after user today is refused, with the same core rule the web uses; the error names the timezone.
+- List Habits computes the Streak as of user today. A status change without a `localDate` starts or ends its Freeze period on user today.
+- The web client still sends its own local date, and the web API is unchanged.
+- If the user moves to another timezone, they change the setting. Until then, "today" for an agent is the configured zone's today.

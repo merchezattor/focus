@@ -1,7 +1,11 @@
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "../db";
 import { habitCheckIns, habitFreezePeriods, habits } from "../db/schema";
-import type { HabitCheckIn, HabitStreak } from "../types/habit";
+import type {
+	HabitCheckIn,
+	HabitFreezePeriod,
+	HabitStreak,
+} from "../types/habit";
 import { type ActorType, logAction } from "./actions";
 import { HabitNotFoundError } from "./habits";
 import { isAfterToday } from "./local-dates";
@@ -123,12 +127,15 @@ export async function undoCheckIn(
 /**
  * The user's Check-ins from `from` to `to` (local dates, both included), for
  * every Habit whatever its status: history is honest, so Frozen and Archived
- * Habits keep their Check-ins on the calendar.
+ * Habits keep their Check-ins on the calendar. `habitIds` narrows it to those
+ * Habits; an empty list reads nothing.
  */
 export async function readCheckIns(
 	userId: string,
 	{ from, to }: { from: string; to: string },
+	habitIds?: string[],
 ): Promise<HabitCheckIn[]> {
+	if (habitIds && habitIds.length === 0) return [];
 	return getDb()
 		.select({ habitId: habitCheckIns.habitId, date: habitCheckIns.date })
 		.from(habitCheckIns)
@@ -137,9 +144,42 @@ export async function readCheckIns(
 				eq(habitCheckIns.userId, userId),
 				gte(habitCheckIns.date, from),
 				lte(habitCheckIns.date, to),
+				habitIds ? inArray(habitCheckIns.habitId, habitIds) : undefined,
 			),
 		)
-		.orderBy(asc(habitCheckIns.date));
+		.orderBy(asc(habitCheckIns.date), asc(habitCheckIns.habitId));
+}
+
+/**
+ * The user's Freeze periods that overlap `from`..`to` (local dates, both
+ * included), open ones too. A read only: Freeze periods are written by
+ * `updateHabit` alone (ADR 0006). `habitIds` narrows it to those Habits.
+ */
+export async function readFreezePeriods(
+	userId: string,
+	{ from, to }: { from: string; to: string },
+	habitIds?: string[],
+): Promise<HabitFreezePeriod[]> {
+	if (habitIds && habitIds.length === 0) return [];
+	return getDb()
+		.select({
+			habitId: habitFreezePeriods.habitId,
+			startDate: habitFreezePeriods.startDate,
+			endDate: habitFreezePeriods.endDate,
+		})
+		.from(habitFreezePeriods)
+		.where(
+			and(
+				eq(habitFreezePeriods.userId, userId),
+				lte(habitFreezePeriods.startDate, to),
+				or(
+					isNull(habitFreezePeriods.endDate),
+					gte(habitFreezePeriods.endDate, from),
+				),
+				habitIds ? inArray(habitFreezePeriods.habitId, habitIds) : undefined,
+			),
+		)
+		.orderBy(asc(habitFreezePeriods.startDate));
 }
 
 /**

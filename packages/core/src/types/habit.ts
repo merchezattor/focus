@@ -79,21 +79,35 @@ export const checkInInputSchema = z.object({
 export type CheckInInput = z.infer<typeof checkInInputSchema>;
 
 /** A bounded range of local dates, both ends included, for reading Check-ins. */
-export const checkInRangeQuerySchema = z
-	.object({
-		from: z.iso.date(),
-		to: z.iso.date(),
-	})
-	.refine((v) => daySpan(v.from, v.to) >= 1, {
-		message: "from must not be after to",
-		path: ["to"],
-	})
-	.refine((v) => daySpan(v.from, v.to) <= MAX_CHECK_IN_RANGE_DAYS, {
-		message: `range must not exceed ${MAX_CHECK_IN_RANGE_DAYS} days`,
-		path: ["to"],
-	});
+export const checkInRangeSchema = (maxDays: number) =>
+	z
+		.object({
+			from: z.iso.date(),
+			to: z.iso.date(),
+		})
+		.refine((v) => daySpan(v.from, v.to) >= 1, {
+			message: "from must not be after to",
+			path: ["to"],
+		})
+		.refine((v) => daySpan(v.from, v.to) <= maxDays, {
+			message: `range must not exceed ${maxDays} days`,
+			path: ["to"],
+		});
+
+/** The web calendar reads one grid at a time. */
+export const checkInRangeQuerySchema = checkInRangeSchema(
+	MAX_CHECK_IN_RANGE_DAYS,
+);
 
 export type CheckInRangeQuery = z.infer<typeof checkInRangeQuerySchema>;
+
+/** One Freeze period of a Habit, as List Check-ins returns it. */
+export interface HabitFreezePeriod {
+	habitId: string;
+	startDate: string;
+	/** null means the Habit is still Frozen. */
+	endDate: string | null;
+}
 
 /** One Check-in as the calendar reads it. */
 export interface HabitCheckIn {

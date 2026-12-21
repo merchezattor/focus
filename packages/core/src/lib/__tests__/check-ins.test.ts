@@ -11,6 +11,7 @@ import {
 	checkIn,
 	FutureCheckInDateError,
 	readCheckIns,
+	readFreezePeriods,
 	readHabitStreaks,
 	undoCheckIn,
 } from "../check-ins";
@@ -282,6 +283,80 @@ describe("readCheckIns", () => {
 		await readCheckIns(USER, { from: "2026-12-01", to: "2026-12-31" });
 		expect(queries[0].where).not.toContain("status");
 		expect(ops(queries)).toEqual(["select habit_check_ins"]);
+	});
+
+	it("readCheckIns filters by Habit ids", async () => {
+		const queries = useDb([[]]);
+		await readCheckIns(USER, { from: "2026-12-01", to: "2026-12-31" }, [
+			HABIT_ID,
+		]);
+		expectScopedToUser(queries[0]);
+		expect(queries[0].where).toContain('"habit_check_ins"."habit_id" in');
+		expect(queries[0].params).toContain(HABIT_ID);
+	});
+
+	it("reads nothing for an empty list of Habit ids", async () => {
+		const queries = useDb([[]]);
+		const result = await readCheckIns(
+			USER,
+			{ from: "2026-12-01", to: "2026-12-31" },
+			[],
+		);
+		expect(result).toEqual([]);
+		expect(queries).toEqual([]);
+	});
+});
+
+describe("readFreezePeriods", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it("readFreezePeriods returns periods overlapping the range, open ones included, scoped to the caller", async () => {
+		const rows = [
+			{ habitId: HABIT_ID, startDate: "2026-12-05", endDate: "2026-12-10" },
+			{ habitId: OTHER_HABIT, startDate: "2026-12-20", endDate: null },
+		];
+		const queries = useDb([rows]);
+		const result = await readFreezePeriods(USER, {
+			from: "2026-12-01",
+			to: "2026-12-31",
+		});
+		expect(result).toEqual(rows);
+		expect(ops(queries)).toEqual(["select habit_freeze_periods"]);
+		expectScopedToUser(queries[0]);
+		// Overlap: starts on or before `to`, and is open or ends on or after `from`.
+		expect(queries[0].where).toContain(
+			'"habit_freeze_periods"."start_date" <=',
+		);
+		expect(queries[0].where).toContain(
+			'"habit_freeze_periods"."end_date" is null',
+		);
+		expect(queries[0].where).toContain('"habit_freeze_periods"."end_date" >=');
+		expect(queries[0].params).toEqual(
+			expect.arrayContaining(["2026-12-01", "2026-12-31"]),
+		);
+	});
+
+	it("filters Freeze periods by Habit ids", async () => {
+		const queries = useDb([[]]);
+		await readFreezePeriods(USER, { from: "2026-12-01", to: "2026-12-31" }, [
+			HABIT_ID,
+		]);
+		expect(queries[0].where).toContain('"habit_freeze_periods"."habit_id" in');
+		expect(queries[0].params).toContain(HABIT_ID);
+	});
+
+	it("reads nothing for an empty list of Habit ids", async () => {
+		const queries = useDb([[]]);
+		expect(
+			await readFreezePeriods(
+				USER,
+				{ from: "2026-12-01", to: "2026-12-31" },
+				[],
+			),
+		).toEqual([]);
+		expect(queries).toEqual([]);
 	});
 });
 

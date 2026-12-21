@@ -60,6 +60,8 @@ services:
       BETTER_AUTH_BASE_URL: ${BETTER_AUTH_BASE_URL:-http://localhost:3077}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      # What "today" is for MCP agents (IANA name). The web app sends its own.
+      FOCUS_TIMEZONE: ${FOCUS_TIMEZONE:-Asia/Bangkok}
     # node:slim has no curl; node 24 has a global fetch.
     healthcheck:
       test:
