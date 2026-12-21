@@ -30,6 +30,7 @@ const h = vi.hoisted(() => {
 			createHabit: vi.fn(),
 			updateHabit: vi.fn(),
 			deleteHabit: vi.fn(),
+			reorderHabits: vi.fn(),
 		},
 		checkIns: {
 			checkIn: vi.fn(),
@@ -66,9 +67,8 @@ vi.mock("@focus/core/check-ins", async () => {
 	return { ...actual, ...h.checkIns };
 });
 
-const { GoalNotFoundError, HabitNotFoundError } = await import(
-	"@focus/core/habits"
-);
+const { GoalNotFoundError, HabitNotFoundError, HabitOrderMismatchError } =
+	await import("@focus/core/habits");
 const { FutureCheckInDateError } = await import("@focus/core/check-ins");
 const { habitsRouter } = await import("../habits");
 const app = new Hono().route("/api/habits", habitsRouter);
@@ -96,6 +96,7 @@ describe("Habits API (Hono)", () => {
 			["POST", { title: "Meditate", emoji: "🧘" }, "/api/habits"],
 			["PUT", { id: HABIT_ID, title: "x" }, "/api/habits"],
 			["DELETE", undefined, `/api/habits?id=${HABIT_ID}`],
+			["PUT", { ids: [HABIT_ID] }, "/api/habits/order"],
 			["GET", undefined, `/api/habits/streaks?today=${TODAY}`],
 			[
 				"POST",
@@ -306,6 +307,77 @@ describe("Habits API (Hono)", () => {
 			const res = await send("PUT", { id: HABIT_ID, goalId: GOAL_ID });
 			expect(res.status).toBe(400);
 			expect(((await res.json()) as any).error).toBe("Goal not found");
+		});
+	});
+
+	describe("PUT /api/habits/order", () => {
+		const OTHER_ID = "33333333-3333-4333-8333-333333333333";
+		const order = (body: unknown) => send("PUT", body, "/api/habits/order");
+
+		it("saves the order for the signed-in user and returns the Habits in it", async () => {
+			const saved = [
+				{ id: OTHER_ID, orderNum: 0 },
+				{ id: HABIT_ID, orderNum: 1 },
+			];
+			h.habits.reorderHabits.mockResolvedValueOnce(saved);
+			const res = await order({ ids: [OTHER_ID, HABIT_ID] });
+			expect(res.status).toBe(200);
+			expect(h.habits.reorderHabits).toHaveBeenCalledWith(
+				[OTHER_ID, HABIT_ID],
+				"user-123",
+			);
+			expect(((await res.json()) as any).habits).toEqual(saved);
+		});
+
+		it("takes the user from the session, never from the body", async () => {
+			h.habits.reorderHabits.mockResolvedValueOnce([]);
+			await order({ ids: [HABIT_ID], userId: "someone-else" });
+			expect(h.habits.reorderHabits).toHaveBeenCalledWith(
+				[HABIT_ID],
+				"user-123",
+			);
+		});
+
+		it.each([
+			["no ids", {}],
+			["empty ids", { ids: [] }],
+			["ids that are not a list", { ids: HABIT_ID }],
+			["a blank id", { ids: [""] }],
+			["a repeated id", { ids: [HABIT_ID, HABIT_ID] }],
+			["a non-string id", { ids: [1] }],
+		])("rejects %s with 400 and writes nothing", async (_name, body) => {
+			const res = await order(body);
+			expect(res.status).toBe(400);
+			expect(h.habits.reorderHabits).not.toHaveBeenCalled();
+		});
+
+		it("rejects an unparseable body with 400", async () => {
+			const res = await app.request("/api/habits/order", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: "{not json",
+			});
+			expect(res.status).toBe(400);
+			expect(h.habits.reorderHabits).not.toHaveBeenCalled();
+		});
+
+		it("answers 409 when the order does not match the user's Habits", async () => {
+			h.habits.reorderHabits.mockRejectedValueOnce(
+				new HabitOrderMismatchError(),
+			);
+			const res = await order({ ids: [HABIT_ID] });
+			expect(res.status).toBe(409);
+			expect(((await res.json()) as any).error).toBe(
+				"Habit order is out of date",
+			);
+		});
+
+		it("answers 500 on an unexpected error", async () => {
+			const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+			h.habits.reorderHabits.mockRejectedValueOnce(new Error("db down"));
+			const res = await order({ ids: [HABIT_ID] });
+			expect(res.status).toBe(500);
+			spy.mockRestore();
 		});
 	});
 

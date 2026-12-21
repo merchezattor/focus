@@ -7,7 +7,7 @@ import {
 	createProject,
 	createTask,
 } from "@/test/fixtures";
-import { render, screen } from "@/test/test-utils";
+import { render, screen, within } from "@/test/test-utils";
 import { DashboardClient } from "../DashboardClient";
 
 const habits = [
@@ -61,6 +61,40 @@ describe("DashboardClient (Today)", () => {
 			chips.compareDocumentPosition(taskList) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
+	});
+
+	it("shows the chips in the Habits' saved order, not by title or creation", () => {
+		// Saved order: Zen, Art, Meditate. Neither alphabetical nor oldest first.
+		const saved = [
+			createHabit({
+				id: "z",
+				title: "Zen",
+				emoji: "🪷",
+				orderNum: 0,
+				createdAt: new Date(2026, 11, 3),
+			}),
+			createHabit({
+				id: "a",
+				title: "Art",
+				emoji: "🎨",
+				orderNum: 1,
+				createdAt: new Date(2026, 11, 2),
+			}),
+			createHabit({
+				id: "m",
+				title: "Meditate",
+				emoji: "🧘",
+				orderNum: 2,
+				createdAt: new Date(2026, 11, 1),
+			}),
+		];
+		renderDashboard({ habits: saved, habitStreaks: {} });
+		const chips = screen.getByTestId("habit-chips");
+		expect(
+			within(chips)
+				.getAllByRole("button")
+				.map((b) => b.textContent),
+		).toEqual(["🪷 Zen · 0", "🎨 Art · 0", "🧘 Meditate · 0"]);
 	});
 
 	it("puts the chip row directly before the task list, after the widget cards", () => {

@@ -360,7 +360,7 @@ export const handleListCheckIns: MCPToolHandler<
 export const habitTools = [
 	{
 		name: "focus_list_habits",
-		description: `List Habits, optionally by status. Each Habit has id, title, description, emoji, status (working, frozen, archived), goalId (the Goal link), orderNum, streak (current Streak) and longestStreak (Longest streak). The Streak is computed as of today in the server's user timezone, and the response returns that \`today\` and \`timeZone\`. Pass \`date\` to also get \`checkedIn\`: whether a Check-in exists on that date. ${DATES}`,
+		description: `List Habits, optionally by status, in the user's Habit order (orderNum ascending). Each Habit has id, title, description, emoji, status (working, frozen, archived), goalId (the Goal link), orderNum, streak (current Streak) and longestStreak (Longest streak). The Streak is computed as of today in the server's user timezone, and the response returns that \`today\` and \`timeZone\`. Pass \`date\` to also get \`checkedIn\`: whether a Check-in exists on that date. ${DATES}`,
 		schema: listHabitsSchema,
 		handler: handleListHabits,
 	},

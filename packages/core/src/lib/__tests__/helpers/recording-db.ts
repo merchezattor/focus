@@ -14,6 +14,8 @@ export interface RecordedQuery {
 	/** Rendered WHERE clause, e.g. `("habits"."id" = $1 and "habits"."user_id" = $2)`. */
 	where?: string;
 	params?: unknown[];
+	/** Rendered ORDER BY, e.g. `"habits"."order_num" asc, "habits"."created_at" asc`. */
+	orderBy?: string;
 	/** Set by `onConflictDoNothing`: the column names of the conflict target. */
 	onConflictDoNothing?: string[];
 }
@@ -59,7 +61,12 @@ export function createRecordingDb(results: unknown[] = []) {
 			record.onConflictDoNothing = columns.map((c) => c.name);
 			return chain;
 		};
-		chain.orderBy = self;
+		chain.orderBy = (...clauses: SQL[]) => {
+			record.orderBy = clauses
+				.map((clause) => dialect.sqlToQuery(clause).sql)
+				.join(", ");
+			return chain;
+		};
 		chain.limit = self;
 		chain.returning = self;
 		// biome-ignore lint/suspicious/noThenProperty: drizzle query builders are thenables; the fake must be awaitable the same way

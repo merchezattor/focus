@@ -21,6 +21,13 @@ export class GoalNotFoundError extends Error {
 	}
 }
 
+export class HabitOrderMismatchError extends Error {
+	constructor() {
+		super("Habit order is out of date");
+		this.name = "HabitOrderMismatchError";
+	}
+}
+
 function mapDbHabit(h: typeof habits.$inferSelect): Habit {
 	return {
 		id: h.id,
@@ -55,6 +62,49 @@ export async function readHabits(userId: string): Promise<Habit[]> {
 		.where(eq(habits.userId, userId))
 		.orderBy(asc(habits.orderNum), asc(habits.createdAt));
 	return rows.map(mapDbHabit);
+}
+
+/**
+ * Save the user's Habit order: `ids[i]` gets order `i`. `ids` must be exactly
+ * the caller's Habits, so another user's id, an unknown id, a missing Habit or
+ * a repeat all fail with nothing written. Every row is rewritten, which also
+ * turns any older duplicate orders into 0..n-1.
+ *
+ * Not logged as an action: a reorder edits no Habit, and `action_type` has no
+ * value for it.
+ */
+export async function reorderHabits(
+	ids: string[],
+	userId: string,
+): Promise<Habit[]> {
+	return getDb().transaction(async (tx) => {
+		const owned = await tx
+			.select({ id: habits.id })
+			.from(habits)
+			.where(eq(habits.userId, userId));
+		const ownedIds = new Set(owned.map((h) => h.id));
+		if (
+			ids.length !== ownedIds.size ||
+			new Set(ids).size !== ids.length ||
+			!ids.every((id) => ownedIds.has(id))
+		) {
+			throw new HabitOrderMismatchError();
+		}
+
+		for (const [index, id] of ids.entries()) {
+			await tx
+				.update(habits)
+				.set({ orderNum: index })
+				.where(and(eq(habits.id, id), eq(habits.userId, userId)));
+		}
+
+		const rows = await tx
+			.select()
+			.from(habits)
+			.where(eq(habits.userId, userId))
+			.orderBy(asc(habits.orderNum), asc(habits.createdAt));
+		return rows.map(mapDbHabit);
+	});
 }
 
 export async function createHabit(

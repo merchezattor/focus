@@ -123,13 +123,14 @@ function stubApi(
 	};
 }
 
-function renderUpcoming(
-	props: { habits?: Habit[]; tasks?: Task[]; milestones?: Milestone[] } = {},
-) {
-	const queryClient = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: 0 } },
-	});
-	const utils = render(
+type UpcomingProps = {
+	habits?: Habit[];
+	tasks?: Task[];
+	milestones?: Milestone[];
+};
+
+function upcomingElement(queryClient: QueryClient, props: UpcomingProps) {
+	return (
 		<QueryClientProvider client={queryClient}>
 			<UpcomingClient
 				tasks={props.tasks ?? []}
@@ -138,9 +139,22 @@ function renderUpcoming(
 				habits={props.habits ?? HABITS}
 			/>
 			<MilestoneProbe />
-		</QueryClientProvider>,
+		</QueryClientProvider>
 	);
-	return { queryClient, ...utils };
+}
+
+function renderUpcoming(props: UpcomingProps = {}) {
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: 0 } },
+	});
+	const utils = render(upcomingElement(queryClient, props));
+	return {
+		queryClient,
+		/** Render again with other props, as the route does when the Habits change. */
+		update: (next: UpcomingProps) =>
+			utils.rerender(upcomingElement(queryClient, next)),
+		...utils,
+	};
 }
 
 /** Shows which Milestone the app was asked to open for editing. */
@@ -181,6 +195,24 @@ describe("UpcomingClient: Habits on the calendar", () => {
 			expect(dayButton("December 6th, 2026")).not.toHaveTextContent("🧘");
 			// A day with no Check-in shows an empty strip, not a stray emoji.
 			expect(dayButton("December 7th, 2026").textContent).toBe("");
+		});
+
+		it("follows a new Habit order as soon as the Habits arrive in it", async () => {
+			stubApi({
+				checkIns: [
+					{ habitId: "h1", date: "2026-12-05" },
+					{ habitId: "h2", date: "2026-12-05" },
+				],
+			});
+			const { update } = renderUpcoming();
+			await waitFor(() =>
+				expect(dayButton("December 5th, 2026")).toHaveTextContent("🧘📚"),
+			);
+
+			// The user dragged Read above Meditate on the Habits page.
+			update({ habits: [READ, MEDITATE, STRETCH, RUN] });
+
+			expect(dayButton("December 5th, 2026")).toHaveTextContent("📚🧘");
 		});
 
 		it("shows Check-ins of Frozen and Archived Habits too", async () => {
