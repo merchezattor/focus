@@ -24,7 +24,7 @@ import {
 	updateHabit,
 } from "../../habits";
 import { MAX_MCP_CHECK_IN_RANGE_DAYS } from "../../local-dates";
-import { InvalidTimeZoneError, serverToday } from "../../user-time-zone";
+import { InvalidTimeZoneError, userTodayNow } from "../../user-time-zone";
 import type { MCPResponse, MCPToolHandler } from "../types";
 
 const DATES =
@@ -173,7 +173,7 @@ export const handleListHabits: MCPToolHandler<
 		if (!parsed.success) return fail(describeIssues(parsed.error));
 		const { status, date } = parsed.data;
 		const userId = context.user.id;
-		const { today, timeZone } = serverToday();
+		const { today, timeZone } = userTodayNow();
 
 		const habits = (await readHabits(userId)).filter((h) =>
 			matchesStatus(h, status),
@@ -193,7 +193,7 @@ export const handleListHabits: MCPToolHandler<
 			data: habits.map((h) => ({
 				id: h.id,
 				title: h.title,
-				description: h.description,
+				description: h.description ?? null,
 				emoji: h.emoji,
 				status: h.status,
 				goalId: h.goalId ?? null,
@@ -233,7 +233,7 @@ export const handleUpdateHabit: MCPToolHandler<
 		// client sends its own; an agent without one gets the user's today.
 		const localDate =
 			fields.localDate ??
-			(fields.status !== undefined ? serverToday().today : undefined);
+			(fields.status !== undefined ? userTodayNow().today : undefined);
 		const habit = await updateHabit(
 			id,
 			{ ...fields, localDate },
@@ -259,9 +259,22 @@ export const handleDeleteHabit: MCPToolHandler<
 		return ok({ id: parsed.data.id, checkInsRemoved });
 	});
 
-/** The core future-date rule, reported with the timezone it was judged in. */
-function futureDateMessage(date: string, today: string, timeZone: string) {
-	return `date ${date} is after today (${today} in ${timeZone})`;
+/**
+ * Runs a Check-in write. The core future-date rule throws
+ * `FutureCheckInDateError`; it is reported with the timezone it was judged in.
+ */
+async function reportFutureDate(
+	{ date, today, timeZone }: { date: string; today: string; timeZone: string },
+	run: () => Promise<MCPResponse>,
+): Promise<MCPResponse> {
+	try {
+		return await run();
+	} catch (error) {
+		if (error instanceof FutureCheckInDateError) {
+			return fail(`date ${date} is after today (${today} in ${timeZone})`);
+		}
+		throw error;
+	}
 }
 
 export const handleCheckIn: MCPToolHandler<z.infer<typeof checkInSchema>> = (
@@ -272,8 +285,8 @@ export const handleCheckIn: MCPToolHandler<z.infer<typeof checkInSchema>> = (
 		const parsed = checkInSchema.safeParse(args);
 		if (!parsed.success) return fail(describeIssues(parsed.error));
 		const { habitId, date } = parsed.data;
-		const { today, timeZone } = serverToday();
-		try {
+		const { today, timeZone } = userTodayNow();
+		return reportFutureDate({ date, today, timeZone }, async () => {
 			const { created } = await checkIn(
 				habitId,
 				{ date, today },
@@ -282,12 +295,7 @@ export const handleCheckIn: MCPToolHandler<z.infer<typeof checkInSchema>> = (
 				context.tokenName,
 			);
 			return ok({ habitId, date, created });
-		} catch (error) {
-			if (error instanceof FutureCheckInDateError) {
-				return fail(futureDateMessage(date, today, timeZone));
-			}
-			throw error;
-		}
+		});
 	});
 
 export const handleUndoCheckIn: MCPToolHandler<
@@ -297,8 +305,8 @@ export const handleUndoCheckIn: MCPToolHandler<
 		const parsed = checkInSchema.safeParse(args);
 		if (!parsed.success) return fail(describeIssues(parsed.error));
 		const { habitId, date } = parsed.data;
-		const { today, timeZone } = serverToday();
-		try {
+		const { today, timeZone } = userTodayNow();
+		return reportFutureDate({ date, today, timeZone }, async () => {
 			const { removed } = await undoCheckIn(
 				habitId,
 				{ date, today },
@@ -307,12 +315,7 @@ export const handleUndoCheckIn: MCPToolHandler<
 				context.tokenName,
 			);
 			return ok({ habitId, date, removed });
-		} catch (error) {
-			if (error instanceof FutureCheckInDateError) {
-				return fail(futureDateMessage(date, today, timeZone));
-			}
-			throw error;
-		}
+		});
 	});
 
 export const handleListCheckIns: MCPToolHandler<

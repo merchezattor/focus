@@ -29,7 +29,7 @@ export function userTimeZone(env: Env = process.env): string {
 }
 
 /** The user's local date now, in the configured timezone. */
-export function serverToday(
+export function userTodayNow(
 	now: Date = new Date(),
 	env: Env = process.env,
 ): { today: string; timeZone: string } {

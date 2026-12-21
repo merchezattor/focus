@@ -31,7 +31,7 @@ A Streak counts consecutive days with a Check-in, and it must skip the days a Ha
 
 The MCP tools for Habits and Check-ins have no client to send a local date, so the server needs one "user today" for them. Focus is single-user, so it is one configured timezone, not a column per user.
 
-- `FOCUS_TIMEZONE` is an IANA timezone name and defaults to `Asia/Bangkok`. An invalid value fails the MCP call with a clear error. It is read through one core helper (`userToday` in `local-dates.ts`, `serverToday` in `user-time-zone.ts`), built on `Intl.DateTimeFormat` with the zone: no hardcoded offset.
+- `FOCUS_TIMEZONE` is an IANA timezone name and defaults to `Asia/Bangkok`. An invalid value fails the MCP call with a clear error. It is read through one core helper, `userTodayNow` in `user-time-zone.ts`, built on `userToday` in `local-dates.ts`, which uses `Intl.DateTimeFormat` with the zone: no hardcoded offset.
 - Check in and Undo Check-in still require an explicit `date`. A date after user today is refused, with the same core rule the web uses; the error names the timezone.
 - List Habits computes the Streak as of user today. A status change without a `localDate` starts or ends its Freeze period on user today.
 - The web client still sends its own local date, and the web API is unchanged.

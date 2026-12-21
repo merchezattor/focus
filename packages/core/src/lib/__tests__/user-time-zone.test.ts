@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_TIME_ZONE,
 	InvalidTimeZoneError,
-	serverToday,
 	userTimeZone,
+	userTodayNow,
 } from "../user-time-zone";
 
 describe("userTimeZone", () => {
@@ -29,11 +29,11 @@ describe("userTimeZone", () => {
 	});
 });
 
-describe("serverToday", () => {
+describe("userTodayNow", () => {
 	const instant = new Date("2026-12-21T20:00:00Z");
 
 	it("is today in Bangkok by default, ahead of UTC", () => {
-		expect(serverToday(instant, {})).toEqual({
+		expect(userTodayNow(instant, {})).toEqual({
 			today: "2026-12-22",
 			timeZone: "Asia/Bangkok",
 		});
@@ -41,12 +41,12 @@ describe("serverToday", () => {
 
 	it("is today in the configured timezone", () => {
 		expect(
-			serverToday(instant, { FOCUS_TIMEZONE: "America/Los_Angeles" }),
+			userTodayNow(instant, { FOCUS_TIMEZONE: "America/Los_Angeles" }),
 		).toEqual({ today: "2026-12-21", timeZone: "America/Los_Angeles" });
 	});
 
 	it("fails on an invalid timezone instead of falling back", () => {
-		expect(() => serverToday(instant, { FOCUS_TIMEZONE: "Nope" })).toThrow(
+		expect(() => userTodayNow(instant, { FOCUS_TIMEZONE: "Nope" })).toThrow(
 			InvalidTimeZoneError,
 		);
 	});

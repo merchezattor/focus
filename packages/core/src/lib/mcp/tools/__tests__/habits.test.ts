@@ -659,6 +659,12 @@ describe("focus_list_habits", () => {
 		expect(body(result).today).toBe(BANGKOK_TODAY);
 	});
 
+	it("lists a Habit without a description with description null", async () => {
+		useDb([[habitRow()], streakRows(), [], []]);
+		const listed = body(await handleListHabits({}, agent)).data[0];
+		expect(listed).toHaveProperty("description", null);
+	});
+
 	it("leaves checkedIn out when no date is passed", async () => {
 		useDb([[working], streakRows(), [], []]);
 		expect(body(await handleListHabits({}, agent)).data[0]).not.toHaveProperty(
