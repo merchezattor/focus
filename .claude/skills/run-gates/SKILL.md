@@ -5,11 +5,10 @@ description: Run the merge gates before committing, pushing, or opening a PR (/c
 
 # Run the gates
 
-CI runs these same gates on every PR and on `main`. Run them locally first. The gates are done when every step below meets its criterion.
+CI runs exactly this command on every PR and on `main`. Run it locally first.
 
-1. `pnpm lint`. Done when it exits 0.
-2. `pnpm typecheck`. Done when it exits 0.
-3. `pnpm test`. Done when it exits 0.
-4. Changed anything under `apps/web/src/routes/`? Run `pnpm --filter @focus/web build`, then `git diff --exit-code apps/web/src/routeTree.gen.ts`. Done when the diff is empty: commit the regenerated tree with the route change.
+1. `pnpm check`. Done when it exits 0. It runs Biome (no write), typecheck, the unit tests, the web build, and then the route-tree diff.
+2. A Biome failure: `pnpm fix` applies the safe fixes and formatting. Fix what is left by hand.
+3. A route-tree diff failure: the build regenerated `apps/web/src/routeTree.gen.ts`. Commit the regenerated tree with the route change, then run `pnpm check` again.
 
-A red gate gets fixed at its cause before you ship. Pre-commit already runs Biome on staged files, so the slow gates (typecheck, test) are the ones this skill exists for.
+A red gate gets fixed at its cause before you ship. Pre-commit already runs Biome on staged files; `pnpm check` adds the slow gates (typecheck, test, build).

@@ -49,4 +49,4 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: |
-            --allowedTools "Bash(pnpm install:*),Bash(pnpm lint),Bash(pnpm check),Bash(pnpm typecheck),Bash(pnpm --filter:*)"
+            --allowedTools "Bash(pnpm install:*),Bash(pnpm lint),Bash(pnpm fix),Bash(pnpm check),Bash(pnpm typecheck),Bash(pnpm --filter:*)"

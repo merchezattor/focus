@@ -38,15 +38,15 @@ jobs:
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
 
-            You are reviewing this pull request. Read CLAUDE.md first, especially
-            its "Code review" section, and apply those project rules.
+            You are reviewing this pull request. Read AGENTS.md and
+            CODING_STANDARDS.md first, and apply the rules in CODING_STANDARDS.md.
 
             Get the change with `gh pr diff` and `gh pr view`. Read surrounding
             code in the checkout when you need context to judge a change.
 
             Report ONLY real problems, ranked by severity:
             - [P0]: will break production, lose or corrupt data, or open a security hole.
-            - [P1]: a correctness bug or a violation of a CLAUDE.md review rule.
+            - [P1]: a correctness bug or a violation of a CODING_STANDARDS.md rule.
             Do NOT comment on style, formatting, naming, or anything Biome would
             catch. Do not suggest refactors or praise. If you are not confident a
             finding is real, leave it out.
