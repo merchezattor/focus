@@ -15,6 +15,7 @@ import {
 	FolderOpen,
 	Milestone,
 	MoreHorizontal,
+	Repeat,
 } from "lucide-react";
 import { ModeToggle } from "@/components/layout/mode-toggle";
 import { NavUser } from "@/components/layout/nav-user";
@@ -172,6 +173,14 @@ export function AppSidebar({
 									<a href="/milestones" className="flex items-center gap-2">
 										<Milestone className="h-4 w-4" />
 										<span>Milestones</span>
+									</a>
+								</SidebarMenuButton>
+							</SidebarMenuItem>
+							<SidebarMenuItem>
+								<SidebarMenuButton asChild className="w-full justify-start">
+									<a href="/habits" className="flex items-center gap-2">
+										<Repeat className="h-4 w-4" />
+										<span>Habits</span>
 									</a>
 								</SidebarMenuButton>
 							</SidebarMenuItem>

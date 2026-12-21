@@ -1,0 +1,58 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
+import { describe, expect, it } from "vitest";
+import * as schema from "../schema";
+
+const drizzleDir = join(
+	dirname(fileURLToPath(import.meta.url)),
+	"../../../drizzle",
+);
+
+const journal = JSON.parse(
+	readFileSync(join(drizzleDir, "meta/_journal.json"), "utf8"),
+) as { entries: Array<{ idx: number; tag: string }> };
+const latest = journal.entries[journal.entries.length - 1];
+
+describe("migrations", () => {
+	it("are in sync with schema.ts: pnpm db:generate has nothing left to generate", async () => {
+		const snapshot = JSON.parse(
+			readFileSync(
+				join(
+					drizzleDir,
+					`meta/${String(latest.idx).padStart(4, "0")}_snapshot.json`,
+				),
+				"utf8",
+			),
+		);
+		const current = generateDrizzleJson(schema as never, snapshot.id);
+		const statements = await generateMigration(snapshot, current);
+		expect(statements).toEqual([]);
+	});
+
+	it("have a .sql file for every journal entry", () => {
+		const files = new Set(readdirSync(drizzleDir));
+		for (const entry of journal.entries) {
+			expect(files.has(`${entry.tag}.sql`), entry.tag).toBe(true);
+		}
+	});
+
+	it("ship the habit tables, the cascade and the habit entity type", () => {
+		const sql = readdirSync(drizzleDir)
+			.filter((f) => f.endsWith(".sql"))
+			.map((f) => readFileSync(join(drizzleDir, f), "utf8"))
+			.join("\n");
+		expect(sql).toContain('CREATE TABLE "habits"');
+		expect(sql).toContain('CREATE TABLE "habit_freeze_periods"');
+		expect(sql).toContain(
+			"CREATE TYPE \"public\".\"habit_status\" AS ENUM('working', 'frozen', 'archived')",
+		);
+		expect(sql).toContain(
+			'ALTER TYPE "public"."entity_type" ADD VALUE \'habit\'',
+		);
+		expect(sql).toMatch(
+			/"habit_freeze_periods_habit_id_habits_id_fk" FOREIGN KEY \("habit_id"\) REFERENCES "public"\."habits"\("id"\) ON DELETE cascade/,
+		);
+	});
+});

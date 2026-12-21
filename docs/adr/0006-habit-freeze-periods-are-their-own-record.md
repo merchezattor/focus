@@ -1,0 +1,28 @@
+# 0006. Habit Freeze periods are their own record
+
+## Status
+
+Accepted, 2026-12-20.
+
+## Context
+
+A Streak counts consecutive days with a Check-in, and it must skip the days a Habit was Frozen. So Focus needs the history of when a Habit was Frozen, not only its current status. The current status says nothing about last month.
+
+## Decision
+
+1. Store Freeze periods per Habit, as their own record: a start date and an end date. An open period has no end date and means the Habit is Frozen now.
+2. A Habit going Working to Frozen starts a Freeze period. Leaving Frozen, for Working or for Archived, ends it. A Habit has an open Freeze period exactly when it is Frozen. Going Archived to Frozen also starts one.
+3. Dates are the user's local calendar dates. The client sends its local date with the status change. The server never uses its own clock or timezone for them.
+4. Streak math reads only Check-ins and Freeze periods.
+5. Deleting a Habit deletes its Freeze periods.
+
+## Consequences
+
+- Recording starts with the Habits page, before Streaks exist, so no history is lost when Streaks arrive.
+- A Habit has at most one open Freeze period at a time.
+- If a device timezone change makes the end date earlier than the start date, the end date is set to the start date.
+
+## Alternatives rejected
+
+- Derive Freeze periods from the activity log: this couples Streaks to an audit log that is read, marked and changed for other reasons.
+- Store frozen days as "skip" Check-ins: this writes one fake row per frozen day and muddies "days with a Check-in".

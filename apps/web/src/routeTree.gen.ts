@@ -17,6 +17,7 @@ import { Route as MainTodayRouteImport } from './routes/_main/today'
 import { Route as MainProjectsRouteImport } from './routes/_main/projects'
 import { Route as MainMilestonesRouteImport } from './routes/_main/milestones'
 import { Route as MainMapRouteImport } from './routes/_main/map'
+import { Route as MainHabitsRouteImport } from './routes/_main/habits'
 import { Route as MainGoalsRouteImport } from './routes/_main/goals'
 import { Route as MainEventsRouteImport } from './routes/_main/events'
 import { Route as MainCompletedRouteImport } from './routes/_main/completed'
@@ -61,6 +62,11 @@ const MainMapRoute = MainMapRouteImport.update({
   path: '/map',
   getParentRoute: () => MainRoute,
 } as any)
+const MainHabitsRoute = MainHabitsRouteImport.update({
+  id: '/habits',
+  path: '/habits',
+  getParentRoute: () => MainRoute,
+} as any)
 const MainGoalsRoute = MainGoalsRouteImport.update({
   id: '/goals',
   path: '/goals',
@@ -89,6 +95,7 @@ export interface FileRoutesByFullPath {
   '/completed': typeof MainCompletedRoute
   '/events': typeof MainEventsRoute
   '/goals': typeof MainGoalsRoute
+  '/habits': typeof MainHabitsRoute
   '/map': typeof MainMapRoute
   '/milestones': typeof MainMilestonesRoute
   '/projects': typeof MainProjectsRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByTo {
   '/completed': typeof MainCompletedRoute
   '/events': typeof MainEventsRoute
   '/goals': typeof MainGoalsRoute
+  '/habits': typeof MainHabitsRoute
   '/map': typeof MainMapRoute
   '/milestones': typeof MainMilestonesRoute
   '/projects': typeof MainProjectsRoute
@@ -116,6 +124,7 @@ export interface FileRoutesById {
   '/_main/completed': typeof MainCompletedRoute
   '/_main/events': typeof MainEventsRoute
   '/_main/goals': typeof MainGoalsRoute
+  '/_main/habits': typeof MainHabitsRoute
   '/_main/map': typeof MainMapRoute
   '/_main/milestones': typeof MainMilestonesRoute
   '/_main/projects': typeof MainProjectsRoute
@@ -132,6 +141,7 @@ export interface FileRouteTypes {
     | '/completed'
     | '/events'
     | '/goals'
+    | '/habits'
     | '/map'
     | '/milestones'
     | '/projects'
@@ -144,6 +154,7 @@ export interface FileRouteTypes {
     | '/completed'
     | '/events'
     | '/goals'
+    | '/habits'
     | '/map'
     | '/milestones'
     | '/projects'
@@ -158,6 +169,7 @@ export interface FileRouteTypes {
     | '/_main/completed'
     | '/_main/events'
     | '/_main/goals'
+    | '/_main/habits'
     | '/_main/map'
     | '/_main/milestones'
     | '/_main/projects'
@@ -229,6 +241,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MainMapRouteImport
       parentRoute: typeof MainRoute
     }
+    '/_main/habits': {
+      id: '/_main/habits'
+      path: '/habits'
+      fullPath: '/habits'
+      preLoaderRoute: typeof MainHabitsRouteImport
+      parentRoute: typeof MainRoute
+    }
     '/_main/goals': {
       id: '/_main/goals'
       path: '/goals'
@@ -265,6 +284,7 @@ interface MainRouteChildren {
   MainCompletedRoute: typeof MainCompletedRoute
   MainEventsRoute: typeof MainEventsRoute
   MainGoalsRoute: typeof MainGoalsRoute
+  MainHabitsRoute: typeof MainHabitsRoute
   MainMapRoute: typeof MainMapRoute
   MainMilestonesRoute: typeof MainMilestonesRoute
   MainProjectsRoute: typeof MainProjectsRoute
@@ -278,6 +298,7 @@ const MainRouteChildren: MainRouteChildren = {
   MainCompletedRoute: MainCompletedRoute,
   MainEventsRoute: MainEventsRoute,
   MainGoalsRoute: MainGoalsRoute,
+  MainHabitsRoute: MainHabitsRoute,
   MainMapRoute: MainMapRoute,
   MainMilestonesRoute: MainMilestonesRoute,
   MainProjectsRoute: MainProjectsRoute,

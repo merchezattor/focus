@@ -14,7 +14,7 @@ export type ActionType =
 	| "processed"
 	| "pending";
 
-export type EntityType = "task" | "project" | "goal" | "milestone";
+export type EntityType = "task" | "project" | "goal" | "milestone" | "habit";
 
 export type ActorType = "user" | "agent" | "system";
 

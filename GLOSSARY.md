@@ -22,18 +22,36 @@ The single thing a project or group sits under: one Goal, or one project or grou
 Any project or group reachable from a project by following its children down, at any depth. A project's Descendants can never be its Parent, because that would create a cycle.
 
 **Working**
-Status of a project that is in progress.
+Status of a project or habit that is in progress.
 _Avoid_: active, In Progress
 
 **Frozen**
-Status of a project that is paused.
+Status of a project or habit that is paused.
 
 **Complete**
 Status of a project that is finished.
 
 **Archived**
-Status of a project that is put away.
+Status of a project or habit that is put away.
 _Avoid_: Other (as a catch-all section name)
+
+## Habits
+
+**Habit**
+A daily practice you track. It has a title, an emoji and a status, and can sit under one Goal.
+
+**Check-in**
+A mark that a Habit was practised on one local date.
+_Avoid_: Done, Complete (those are task and project statuses)
+
+**Streak**
+The number of consecutive days with a Check-in, ending yesterday or today. Frozen days are skipped; a missed Working day resets it.
+
+**Longest streak**
+The highest Streak a Habit has ever reached.
+
+**Freeze period**
+The dates a Habit was Frozen. Streaks skip them.
 
 ## Task statuses
 
