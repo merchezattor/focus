@@ -121,13 +121,15 @@ describe("agent docs", () => {
 		"Checks",
 		"Escalating",
 		"Standards",
+		"Merging",
 		"Working a ticket",
 		"Agent skills",
 	])("gives AGENTS.md a %s section", (heading) => {
 		expect(read("AGENTS.md")).toMatch(new RegExp(`^## ${heading}$`, "m"));
 	});
 
-	it("tells agents to run pnpm check, to escalate with labels, and leaves out Merging", () => {
+	// The Merging section arrived with auto-merge (#44); automerge.test.ts checks what it says.
+	it("tells agents to run pnpm check and to escalate with labels", () => {
 		const agents = read("AGENTS.md");
 		expect(agents).toContain("`pnpm check`");
 		expect(agents).toContain("`pnpm fix`");
@@ -135,7 +137,6 @@ describe("agent docs", () => {
 		expect(agents).toContain("`needs-info`");
 		expect(agents).toContain("two honest attempts");
 		expect(agents).toContain("CODING_STANDARDS.md");
-		expect(agents).not.toMatch(/^## Merging/m);
 	});
 
 	it.each([

@@ -1,0 +1,263 @@
+name: Auto-merge
+
+# Merges a pull request once the reviewer account has approved its current head commit and CI on
+# that commit has passed. The merge gate lives in this workflow; the ruleset on main (ADR 0007)
+# is a second lock, applied by a person. See AGENTS.md, "Merging".
+#
+# CI has passed when `ci-ok` succeeded in every `pull_request` CI run on the head commit. A
+# failed or cancelled job makes `ci-ok` fail, so a red `ci-ok` holds the merge. Any other check
+# that failed on the head commit holds it too.
+#
+# A pull request is left for a person when it:
+# - changes a gate file (HOLD_PATHS below): the workflows, the Biome and tsconfig settings, the
+#   hooks, the scripts, the Claude settings, the Playwright and Vitest configs, the standards,
+#   the agent rules and the root package.json. Those decide what a merge has to pass, so a pull
+#   request can't loosen them and then merge itself;
+# - carries the ready-for-human or needs-info label;
+# - has an outstanding "changes requested" review from a person or the reviewer, whatever commit
+#   it is on.
+#
+# The Claude Code Review bot (claude[bot]) is advisory: its review counts only on the head commit,
+# the gate waits while its run on the head is unfinished, and a bot run that failed, was cancelled,
+# timed out or never ran is ignored, with its check runs, so a bot outage never blocks a merge.
+#
+# Merges made with GITHUB_TOKEN don't start other workflows, so CI doesn't
+# rerun on main after an auto-merge. The pull request's own CI run is the check.
+#
+# The decisions are small shell functions that read the API's JSON on stdin and print why they
+# hold, or nothing. packages/core/src/__tests__/automerge.test.ts runs them on fixtures.
+
+# Both triggers run this file as it is on main, never a pull request's copy,
+# so a pull request can't change the gate it is judged by.
+on:
+  # The reviewer starts it right after approving:
+  # gh workflow run automerge.yml -f pr=<number>
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+  # The approval can land before CI or the bot's review finishes; either finishing tries again.
+  workflow_run:
+    workflows: [CI, Claude Code Review]
+    types: [completed]
+
+permissions:
+  contents: read
+
+env:
+  REVIEWER: rolo-rev
+  # The advisory bot: its login as the reviews API reports it, and the name of its workflow.
+  BOT: "claude[bot]"
+  BOT_RUN: Claude Code Review
+  CI_RUN: CI
+  HOLD_LABELS: ready-for-human needs-info
+  # The gate files, one extended regular expression per line, matched against each changed
+  # path. A blank line is dropped: an empty pattern would match every file.
+  HOLD_PATHS: |
+    ^\.github/
+    (^|/)biome\.json$
+    (^|/)tsconfig[^/]*\.json$
+    ^lefthook\.yml$
+    ^\.claude/
+    ^scripts/
+    ^playwright\.config\.ts$
+    (^|/)vitest\.config\.[^/]+$
+    ^CODING_STANDARDS\.md$
+    ^AGENTS\.md$
+    ^CLAUDE\.md$
+    ^package\.json$
+
+jobs:
+  automerge:
+    # A finished CI run starts the gate whatever its conclusion, so a red `ci-ok` prints its
+    # `Not merged` notice instead of the run being skipped without a word. So does a finished
+    # bot review run: a failed or timed-out run is ignored by the gate, and a hold for a run
+    # still going must be retried when it ends. Only pull request runs count; CI also runs on
+    # main, and a dispatch is accepted from main alone.
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: automerge-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      checks: read
+    steps:
+      - name: Merge if every gate passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_PR: ${{ inputs.pr }}
+          RUN_PRS: ${{ toJSON(github.event.workflow_run.pull_requests.*.number) }}
+        run: |
+          set -euo pipefail
+          # Without this a failing command inside $(...) does not end the job, and a hold that
+          # could not be computed would read as no hold.
+          shopt -s inherit_errexit
+
+          hold() { echo "::notice title=Not merged #$1::$2"; }
+
+          # The changed paths on stdin that are gate files. grep exits 1 for none.
+          held_files() { grep -E -f <(grep -v '^[[:space:]]*$' <<<"$HOLD_PATHS") || true; }
+
+          # The paths of a pull request's changed files, from the pages of the files API. A rename
+          # lists the new path in filename and the old one in previous_filename.
+          changed_paths() { jq -r '.[] | .filename, (.previous_filename // empty)'; }
+
+          # Why the pull request is not up for merging, from `gh pr view --json
+          # state,isDraft,baseRefName,labels,isCrossRepository`: it must be open, not a draft,
+          # based on main, not from a fork, and without a hold label.
+          state_hold() {
+            jq -r --arg labels "$HOLD_LABELS" '
+              if .state != "OPEN" then "not open"
+              elif .isDraft != false then "draft"
+              elif .baseRefName != "main" then "base is not main"
+              elif .isCrossRepository != false then "from a fork"
+              else
+                [.labels[].name] as $have
+                | [$labels | split(" ")[] | select(. as $l | any($have[]; . == $l))]
+                | first // empty | "labelled \(.)"
+              end'
+          }
+
+          # The pages of the reviews API on stdin, and the head commit. Only each reviewer's latest
+          # decisive review counts. The bot's reviews of an older commit are dropped first: it
+          # can't approve or dismiss, so one it left there would hold the pull request for good.
+          # An approval of an older commit doesn't count for the new one.
+          review_hold() {
+            jq -s -r --arg bot "$BOT" --arg s "$1" --arg r "$REVIEWER" '
+              [.[][] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")
+                     | select(.user.login != $bot or .commit_id == $s)]
+              | group_by(.user.login) | map(max_by(.submitted_at)) as $latest
+              | if any($latest[]; .state == "CHANGES_REQUESTED") then "changes requested"
+                elif any($latest[]; .user.login == $r and .state == "APPROVED" and .commit_id == $s) then empty
+                else "no \($r) approval on \($s)" end'
+          }
+
+          # The list of workflow runs on the head commit on stdin, and the head commit. CI also
+          # runs on main after a merge; the caller asked for the pull request runs only.
+          ci_runs_hold() {
+            jq -r --arg n "$CI_RUN" --arg s "$1" '
+              [.[] | select(.name == $n)] as $ci
+              | if ($ci | length) == 0 then "CI has not run on \($s)"
+                elif any($ci[]; .status != "completed") then "a CI run on \($s) is unfinished"
+                else empty end'
+          }
+          ci_run_ids() { jq -r --arg n "$CI_RUN" '.[] | select(.name == $n) | .id'; }
+
+          # The jobs of one CI run on stdin, as an array of {name, conclusion}. The run passed
+          # when its `ci-ok` job did. A run without one, say after a rename, holds.
+          ci_ok_hold() {
+            jq -r --arg s "$1" '
+              if any(.[]; .name == "ci-ok" and .conclusion == "success") then empty
+              else "ci-ok did not pass on \($s)" end'
+          }
+
+          # The bot's review is observation, but its run still going could yet request changes on
+          # this commit, so wait; the end of the run starts the gate again. Any status but
+          # `completed` is still going. A run that ended, however it ended, is not waited for.
+          bot_run_hold() {
+            jq -r --arg n "$BOT_RUN" --arg b "$BOT" --arg s "$1" '
+              if any(.[]; .name == $n and .status != "completed")
+              then "the \($b) review is running on \($s)" else empty end'
+          }
+          # The bot's runs that did not succeed: their check runs are not held against the merge.
+          bot_run_ids() {
+            jq -r --arg n "$BOT_RUN" '.[] | select(.name == $n and .conclusion != "success") | .id'
+          }
+
+          # The pages of the check-runs API on stdin: `id<TAB>name` of each completed check that
+          # failed, except this job's own.
+          failed_checks() {
+            jq -r '.check_runs[] | select(.name != "automerge" and .status == "completed")
+                   | select(.conclusion | IN("failure", "timed_out", "cancelled", "action_required", "startup_failure"))
+                   | "\(.id)\t\(.name)"'
+          }
+
+          # `id<TAB>name` lines on stdin, and the ids of the bot's check runs, one per line: the
+          # names of the failed checks that are not the bot's. The check-runs API does not say
+          # which workflow made a check run, but a job's id is its check run's id, so the bot's
+          # own are skipped by id. By name, another workflow's failing job called the same would
+          # be let through.
+          bad_checks() {
+            local botchecks=$1 id name
+            while IFS=$'\t' read -r id name; do
+              [ -n "$name" ] || continue
+              case $'\n'"$botchecks"$'\n' in *$'\n'"$id"$'\n'*) continue ;; esac
+              echo "$name"
+            done
+          }
+
+          gate() {
+            local pr=$1 view sha files held reason reviews runs ci_ids bot_ids run jobs
+            local botchecks= failed bad ok
+            view=$(gh pr view "$pr" -R "$REPO" --json state,isDraft,baseRefName,headRefOid,labels,isCrossRepository)
+            reason=$(state_hold <<<"$view")
+            [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
+            sha=$(jq -r .headRefOid <<<"$view")
+
+            files=$(gh api --paginate "repos/$REPO/pulls/$pr/files" | changed_paths)
+            held=$(held_files <<<"$files" | sort -u)
+            if [ -n "$held" ]; then
+              hold "$pr" "changes gate files ($(tr '\n' ' ' <<<"$held")), which decide the merge; a person reviews them"; return
+            fi
+
+            reason=$(gh api --paginate "repos/$REPO/pulls/$pr/reviews" | review_hold "$sha")
+            [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
+
+            runs=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
+              --jq '.workflow_runs')
+            reason=$(ci_runs_hold "$sha" <<<"$runs")
+            [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
+            # Every CI run on the head commit must have a `ci-ok` that succeeded.
+            ci_ids=$(ci_run_ids <<<"$runs")
+            for run in $ci_ids; do
+              jobs=$(gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+                --jq '[.jobs[] | {name, conclusion}]' | jq -s 'add // []')
+              reason=$(ci_ok_hold "$sha" <<<"$jobs")
+              [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
+            done
+
+            reason=$(bot_run_hold "$sha" <<<"$runs")
+            [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
+            # The check runs of the bot's runs that did not succeed are found through the jobs of
+            # those runs: a job's `check_run_url` ends in its check run's id.
+            bot_ids=$(bot_run_ids <<<"$runs")
+            for run in $bot_ids; do
+              botchecks+=$(gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+                --jq '.jobs[] | .check_run_url | split("/") | last')$'\n'
+            done
+
+            # Any other check that failed on this commit also holds the merge, except the bot's.
+            # Fetched first, not read through a process substitution: that would hide a failure of
+            # gh, and an unreadable list of checks must not look like a list of none.
+            failed=$(gh api --paginate "repos/$REPO/commits/$sha/check-runs" | failed_checks)
+            bad=$(bad_checks "$botchecks" <<<"$failed")
+            [ -z "$bad" ] || { hold "$pr" "failed checks: $(tr '\n' ' ' <<<"$bad")"; return; }
+
+            # Mergeability is computed lazily; ask a few times before giving up.
+            ok=
+            for _ in 1 2 3 4 5; do
+              case $(gh pr view "$pr" -R "$REPO" --json mergeable --jq .mergeable) in
+                MERGEABLE) ok=1; break ;;
+                CONFLICTING) hold "$pr" "merge conflict"; return ;;
+                *) sleep 10 ;;
+              esac
+            done
+            [ -n "$ok" ] || { hold "$pr" "mergeability still unknown"; return; }
+
+            # --match-head-commit refuses if a commit landed after these checks.
+            gh pr merge "$pr" -R "$REPO" --merge --delete-branch --match-head-commit "$sha"
+            echo "::notice title=Merged #$pr::$sha"
+          }
+
+          prs=$EVENT_PR
+          [ -n "$prs" ] || prs=$(jq -r '.[]?' <<<"${RUN_PRS:-[]}")
+          [ -n "$prs" ] || { echo "No pull request for this event."; exit 0; }
+          for pr in $prs; do gate "$pr"; done

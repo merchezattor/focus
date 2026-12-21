@@ -58,7 +58,8 @@ pull request justifies them, so a person decides:
   of the diff, so the review reads those too.
 
 A hold path is a file that decides what a merge must pass. A pull request that touches one waits
-for a person. The list lives in auto-merge (#44).
+for a person. The list is `HOLD_PATHS` in `.github/workflows/automerge.yml`, and `AGENTS.md`
+repeats it under "Merging".
 
 ## Commits and pull requests
 
