@@ -67,6 +67,16 @@ function stubApi(
 ) {
 	const calls: Call[] = [];
 	let stored = [...(options.checkIns ?? [])];
+	// While held, a request waits for its gate before the server answers. A
+	// read answers with what the server held when the read was made.
+	const gates = {
+		reads: null as Promise<void> | null,
+		writes: null as Promise<void> | null,
+	};
+	const opens: Record<"reads" | "writes", () => void> = {
+		reads: () => {},
+		writes: () => {},
+	};
 	const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
 		const method = init?.method ?? "GET";
 		calls.push({
@@ -75,8 +85,11 @@ function stubApi(
 			body: init?.body ? JSON.parse(init.body as string) : undefined,
 		});
 		if (method === "GET" && url.startsWith("/api/habits/check-ins")) {
-			return { ok: true, json: async () => ({ checkIns: stored }) };
+			const snapshot = [...stored];
+			if (gates.reads) await gates.reads;
+			return { ok: true, json: async () => ({ checkIns: snapshot }) };
 		}
+		if (gates.writes) await gates.writes;
 		if (options.failWrites) return { ok: false, json: async () => ({}) };
 		// A successful write changes what the server holds, as the real one does.
 		if (method === "POST") {
@@ -97,6 +110,16 @@ function stubApi(
 		calls,
 		writes: () => calls.filter((c) => c.method !== "GET"),
 		reads: () => calls.filter((c) => c.method === "GET"),
+		/** Make later reads or writes wait until `release` is called. */
+		hold: (kind: "reads" | "writes") => {
+			gates[kind] = new Promise<void>((resolve) => {
+				opens[kind] = resolve;
+			});
+		},
+		release: (kind: "reads" | "writes") => {
+			opens[kind]();
+			gates[kind] = null;
+		},
 	};
 }
 
@@ -156,7 +179,8 @@ describe("UpcomingClient: Habits on the calendar", () => {
 			);
 			expect(dayButton("December 6th, 2026")).toHaveTextContent("📚");
 			expect(dayButton("December 6th, 2026")).not.toHaveTextContent("🧘");
-			expect(dayButton("December 7th, 2026")).toHaveTextContent("");
+			// A day with no Check-in shows an empty strip, not a stray emoji.
+			expect(dayButton("December 7th, 2026").textContent).toBe("");
 		});
 
 		it("shows Check-ins of Frozen and Archived Habits too", async () => {
@@ -377,6 +401,45 @@ describe("UpcomingClient: Habits on the calendar", () => {
 			expect(dayButton("December 5th, 2026")).toHaveTextContent("🧘");
 		});
 
+		it("a refetch from an earlier toggle that lands late does not wipe a later toggle still in flight", async () => {
+			const api = stubApi();
+			const { user, queryClient } = renderUpcoming();
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+			const key = habitCheckInsQuery("2026-12-01", "2026-12-31").queryKey;
+
+			// Toggle one: it saves, then refetches. That refetch is slow, and it
+			// answers with what the server held when it was made: only Meditate.
+			api.hold("reads");
+			await user.click(dayButton("December 5th, 2026"));
+			await user.click(await screen.findByRole("button", { name: /Meditate/ }));
+			await waitFor(() => expect(api.reads()).toHaveLength(2));
+
+			// Toggle two is still saving when the slow refetch lands.
+			api.hold("writes");
+			await user.click(screen.getByRole("button", { name: /Read/ }));
+			await waitFor(() => expect(api.writes()).toHaveLength(2));
+			expect(dayButton("December 5th, 2026")).toHaveTextContent("🧘📚");
+
+			api.release("reads");
+			await waitFor(() =>
+				expect(queryClient.getQueryState(key)?.fetchStatus).toBe("idle"),
+			);
+			expect(dayButton("December 5th, 2026")).toHaveTextContent("🧘📚");
+
+			// When the save lands, the server agrees.
+			api.release("writes");
+			await waitFor(() => expect(api.reads()).toHaveLength(3));
+			await waitFor(() =>
+				expect(queryClient.getQueryData(key)).toEqual(
+					expect.arrayContaining([
+						{ habitId: "h1", date: "2026-12-05" },
+						{ habitId: "h2", date: "2026-12-05" },
+					]),
+				),
+			);
+			expect(dayButton("December 5th, 2026")).toHaveTextContent("🧘📚");
+		});
+
 		it("also invalidates after a failed request, so the strip falls back to the server", async () => {
 			const api = stubApi({ failWrites: true });
 			const { user, queryClient } = renderUpcoming();
@@ -424,7 +487,7 @@ describe("UpcomingClient: Habits on the calendar", () => {
 		it("clicking a milestone still opens it for editing, and does not open the Habit picker", async () => {
 			stubApi();
 			const { user } = renderUpcoming({ milestones: [milestone] });
-			expect(screen.getByTestId("milestone-to-edit")).toHaveTextContent("");
+			expect(screen.getByTestId("milestone-to-edit").textContent).toBe("");
 
 			await user.click(screen.getByText("Ship it"));
 

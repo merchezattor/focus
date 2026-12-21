@@ -6,7 +6,6 @@ import { useSetAtom } from "jotai";
 import { Check, Flag, Trash } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { toast } from "sonner";
 import { EditTaskDialog } from "@/components/features/tasks/EditTaskDialog";
 import {
 	CalendarBody,
@@ -35,6 +34,7 @@ import {
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { milestoneToEditAtom } from "@/lib/atoms";
+import { reportCheckInFailure, sendCheckIn } from "@/lib/check-ins";
 import { toLocalDateString } from "@/lib/local-date";
 import { PRIORITY_BG_CLASSES, PRIORITY_COLORS } from "@/lib/priority-colors";
 import { HABITS_QUERY_KEY, habitCheckInsQuery } from "@/lib/queries";
@@ -97,29 +97,19 @@ export function UpcomingClient({
 		checking: boolean,
 	) => {
 		const key = checkInsQuery.queryKey;
+		// A refetch from an earlier toggle may still be in flight. It would land
+		// after this optimistic update and wipe it, so cancel it first.
+		await queryClient.cancelQueries({ queryKey: key });
 		queryClient.setQueryData<HabitCheckIn[]>(key, (old) =>
 			withCheckIn(old, habit.id, date, checking),
 		);
 		try {
-			const res = checking
-				? await fetch("/api/habits/check-ins", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ habitId: habit.id, date, today }),
-					})
-				: await fetch(
-						`/api/habits/check-ins?habitId=${encodeURIComponent(habit.id)}&date=${date}&today=${today}`,
-						{ method: "DELETE" },
-					);
-			if (!res.ok) throw new Error("Check-in request failed");
+			await sendCheckIn({ habitId: habit.id, date, today, checking });
 		} catch (error) {
-			console.error(error);
 			queryClient.setQueryData<HabitCheckIn[]>(key, (old) =>
 				withCheckIn(old, habit.id, date, !checking),
 			);
-			toast.error(
-				checking ? "Failed to save Check-in" : "Failed to undo Check-in",
-			);
+			reportCheckInFailure(error, checking);
 		} finally {
 			// A Check-in changes the Streaks that Today's chips and the Habits page
 			// show, so refetch every Habit query: Check-ins, Streaks and Habits.
