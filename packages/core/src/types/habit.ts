@@ -79,8 +79,6 @@ export const reorderHabitsInputSchema = z.object({
 		}),
 });
 
-export type ReorderHabitsInput = z.infer<typeof reorderHabitsInputSchema>;
-
 /**
  * A Check-in is one Habit on one local date (YYYY-MM-DD) from the client.
  * `today` is the client's local date: the server refuses a `date` after it,

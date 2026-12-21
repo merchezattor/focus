@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHabit } from "@/test/fixtures";
-import { mergeVisibleOrder, sendHabitOrder } from "../habit-order";
+import {
+	HabitOrderOutOfDateError,
+	mergeVisibleOrder,
+	sendHabitOrder,
+} from "../habit-order";
 
 const habit = (id: string) => createHabit({ id });
 const ids = (habits: { id: string }[]) => habits.map((h) => h.id);
@@ -54,5 +58,18 @@ describe("sendHabitOrder", () => {
 	it("rejects when the server refuses", async () => {
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
 		await expect(sendHabitOrder(["a"])).rejects.toThrow();
+		await expect(sendHabitOrder(["a"])).rejects.not.toBeInstanceOf(
+			HabitOrderOutOfDateError,
+		);
+	});
+
+	it("rejects with HabitOrderOutOfDateError on a 409", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({ ok: false, status: 409 }),
+		);
+		await expect(sendHabitOrder(["a"])).rejects.toBeInstanceOf(
+			HabitOrderOutOfDateError,
+		);
 	});
 });

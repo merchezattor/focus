@@ -6,7 +6,11 @@ import {
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
-import { habitsQuery } from "@/lib/queries";
+import {
+	habitCheckInsQuery,
+	habitStreaksQuery,
+	habitsQuery,
+} from "@/lib/queries";
 import { createGoal, createHabit, createHabitStreak } from "@/test/fixtures";
 import { render, screen, waitFor, within } from "@/test/test-utils";
 import type { Habit } from "@/types";
@@ -55,24 +59,67 @@ function ConnectedPage() {
  * The HTTP boundary for the drag tests: a server that holds the Habits in the
  * order last saved, answers GET with it, and logs every PUT of the order.
  */
-function stubOrderApi(options: { failSave?: boolean; initial?: Habit[] } = {}) {
+function stubOrderApi(
+	options: {
+		/** The save is refused: with this status, or 500 for `true`. */
+		failSave?: boolean | 409;
+		initial?: Habit[];
+		/** A streaks read waits for `releaseStreaks` before the server answers. */
+		holdStreaks?: boolean;
+	} = {},
+) {
 	let stored: Habit[] = [...(options.initial ?? habits)];
 	const saves: string[][] = [];
+	/** Every read of a Habit query other than the Habits list. */
+	const otherReads: string[] = [];
+	let releaseStreaks = () => {};
+	const streaksGate = options.holdStreaks
+		? new Promise<void>((resolve) => {
+				releaseStreaks = resolve;
+			})
+		: null;
 	const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
 		if (url === "/api/habits/order" && init?.method === "PUT") {
 			const ids = (JSON.parse(String(init.body)) as { ids: string[] }).ids;
 			saves.push(ids);
-			if (options.failSave) return { ok: false, json: async () => ({}) };
+			if (options.failSave) {
+				const status = options.failSave === 409 ? 409 : 500;
+				return { ok: false, status, json: async () => ({}) };
+			}
 			stored = ids.map((id) => stored.find((x) => x.id === id) as Habit);
 			return { ok: true, json: async () => ({ habits: stored }) };
 		}
 		if (url === "/api/habits") {
 			return { ok: true, json: async () => ({ habits: stored }) };
 		}
+		if (url.startsWith("/api/habits/streaks")) {
+			otherReads.push(url);
+			await streaksGate;
+			return { ok: true, json: async () => ({ streaks: {} }) };
+		}
+		if (url.startsWith("/api/habits/check-ins")) {
+			otherReads.push(url);
+			return { ok: true, json: async () => ({ checkIns: [] }) };
+		}
 		throw new Error(`unexpected request ${init?.method ?? "GET"} ${url}`);
 	});
 	vi.stubGlobal("fetch", fetchMock);
-	return { saves, fetchMock };
+	return {
+		saves,
+		fetchMock,
+		otherReads,
+		releaseStreaks: () => releaseStreaks(),
+	};
+}
+
+const STREAKS_QUERY = habitStreaksQuery("2026-12-21");
+const CHECK_INS_QUERY = habitCheckInsQuery("2026-12-01", "2026-12-31");
+
+/** What Today and the calendar do: keep their own Habit queries observed. */
+function OtherHabitQueries() {
+	useQuery(STREAKS_QUERY);
+	useQuery(CHECK_INS_QUERY);
+	return null;
 }
 
 /**
@@ -107,14 +154,22 @@ function layOutRows() {
 	);
 }
 
-function renderConnectedPage(initial: Habit[] = habits) {
+function renderConnectedPage(
+	initial: Habit[] = habits,
+	options: { observeOtherHabitQueries?: boolean } = {},
+) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
 	});
 	client.setQueryData(habitsQuery().queryKey, initial);
+	if (options.observeOtherHabitQueries) {
+		client.setQueryData(STREAKS_QUERY.queryKey, {});
+		client.setQueryData(CHECK_INS_QUERY.queryKey, []);
+	}
 	const view = render(
 		<QueryClientProvider client={client}>
 			<ConnectedPage />
+			{options.observeOtherHabitQueries && <OtherHabitQueries />}
 		</QueryClientProvider>,
 	);
 	return { ...view, client };
@@ -318,6 +373,63 @@ describe("HabitsPageClient", () => {
 			await waitFor(() =>
 				expect(rowTitles()).toEqual(["Meditate", "Read", "Run"]),
 			);
+		});
+
+		it("says the Habits changed elsewhere, and reloads them, when the server answers 409", async () => {
+			layOutRows();
+			const errorToast = vi.spyOn(toast, "error");
+			// Another device added Stretch since this page loaded.
+			const stretch = createHabit({ id: "h4", title: "Stretch", emoji: "🤸" });
+			const { saves } = stubOrderApi({
+				failSave: 409,
+				initial: [...habits, stretch],
+			});
+			const { user } = renderConnectedPage(habits);
+
+			await dragUp(user, "Run", 2);
+
+			await waitFor(() => expect(saves).toHaveLength(1));
+			await waitFor(() =>
+				expect(errorToast).toHaveBeenCalledWith(
+					"Your Habits changed elsewhere; order reloaded",
+				),
+			);
+			expect(errorToast).not.toHaveBeenCalledWith("Failed to reorder habits");
+			await waitFor(() =>
+				expect(rowTitles()).toEqual(["Meditate", "Read", "Run", "Stretch"]),
+			);
+		});
+
+		it("touches only the Habits list, not the streaks or Check-ins queries Today and the calendar read", async () => {
+			layOutRows();
+			const api = stubOrderApi({ holdStreaks: true });
+			const { user, client } = renderConnectedPage(habits, {
+				observeOtherHabitQueries: true,
+			});
+			// A streaks read is already on its way when the user drags.
+			void client.refetchQueries({ queryKey: STREAKS_QUERY.queryKey });
+			await waitFor(() => expect(api.otherReads).toHaveLength(1));
+
+			await dragUp(user, "Run", 2);
+
+			await waitFor(() => expect(api.saves).toHaveLength(1));
+			// The Habits list was refetched after the save: that call is done.
+			await waitFor(() =>
+				expect(
+					api.fetchMock.mock.calls.filter(([url]) => url === "/api/habits"),
+				).toHaveLength(1),
+			);
+			// The in-flight streaks read was not cancelled, and nothing else
+			// under ["habits"] was marked stale or read again.
+			expect(client.getQueryState(STREAKS_QUERY.queryKey)?.fetchStatus).toBe(
+				"fetching",
+			);
+			expect(client.getQueryState(CHECK_INS_QUERY.queryKey)).toMatchObject({
+				fetchStatus: "idle",
+				isInvalidated: false,
+			});
+			expect(api.otherReads).toHaveLength(1);
+			api.releaseStreaks();
 		});
 
 		it("gives every row a handle named for its Habit", () => {

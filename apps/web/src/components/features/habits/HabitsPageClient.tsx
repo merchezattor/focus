@@ -7,8 +7,12 @@ import { toast } from "sonner";
 import { SiteHeader } from "@/components/layout/site-header";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { mergeVisibleOrder, sendHabitOrder } from "@/lib/habit-order";
-import { HABITS_QUERY_KEY, habitsQuery } from "@/lib/queries";
+import {
+	HabitOrderOutOfDateError,
+	mergeVisibleOrder,
+	sendHabitOrder,
+} from "@/lib/habit-order";
+import { habitsQuery } from "@/lib/queries";
 import type { Goal, Habit, HabitStatus, HabitStreak } from "@/types";
 import { DeleteHabitDialog } from "./DeleteHabitDialog";
 import { HABIT_STATUS_OPTIONS, HabitDialog } from "./HabitDialog";
@@ -40,20 +44,27 @@ export function HabitsPageClient({
 	// The shared query changes first, so Today and the calendar follow at once;
 	// a failed save puts the old order back, and the refetch in `finally` makes
 	// the server's order win either way (it also picks up a Habit made on
-	// another device, which a 409 means).
+	// another device, which a 409 means). Both calls are `exact`: the streaks
+	// and Check-ins queries share the ["habits"] prefix, and a reorder changes
+	// neither.
 	const reorder = async (dragged: Habit[]) => {
 		const previous = habits;
 		const full = mergeVisibleOrder(habits, dragged);
-		await queryClient.cancelQueries({ queryKey: HABITS_QUERY_KEY });
-		queryClient.setQueryData<Habit[]>(habitsQuery().queryKey, full);
+		const listKey = habitsQuery().queryKey;
+		await queryClient.cancelQueries({ queryKey: listKey, exact: true });
+		queryClient.setQueryData<Habit[]>(listKey, full);
 		try {
 			await sendHabitOrder(full.map((h) => h.id));
 		} catch (error) {
 			console.error(error);
-			queryClient.setQueryData<Habit[]>(habitsQuery().queryKey, previous);
-			toast.error("Failed to reorder habits");
+			queryClient.setQueryData<Habit[]>(listKey, previous);
+			toast.error(
+				error instanceof HabitOrderOutOfDateError
+					? "Your Habits changed elsewhere; order reloaded"
+					: "Failed to reorder habits",
+			);
 		} finally {
-			void queryClient.invalidateQueries({ queryKey: HABITS_QUERY_KEY });
+			void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
 		}
 	};
 

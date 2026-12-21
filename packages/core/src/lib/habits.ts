@@ -5,7 +5,8 @@ import type { CreateHabitInput, Habit, UpdateHabitInput } from "../types/habit";
 import { type ActorType, logAction } from "./actions";
 import { freezeTransition } from "./freeze-periods";
 
-type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+type Db = ReturnType<typeof getDb>;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export class HabitNotFoundError extends Error {
 	constructor() {
@@ -55,13 +56,24 @@ async function assertGoalOwned(tx: Tx, goalId: string, userId: string) {
 	if (found.length === 0) throw new GoalNotFoundError();
 }
 
-export async function readHabits(userId: string): Promise<Habit[]> {
-	const rows = await getDb()
+/**
+ * The user's Habits in Habit order. The one place the order is defined: the
+ * saved order first, then creation for Habits that share an order.
+ */
+async function selectHabitsInOrder(
+	db: Db | Tx,
+	userId: string,
+): Promise<Habit[]> {
+	const rows = await db
 		.select()
 		.from(habits)
 		.where(eq(habits.userId, userId))
 		.orderBy(asc(habits.orderNum), asc(habits.createdAt));
 	return rows.map(mapDbHabit);
+}
+
+export function readHabits(userId: string): Promise<Habit[]> {
+	return selectHabitsInOrder(getDb(), userId);
 }
 
 /**
@@ -98,12 +110,7 @@ export async function reorderHabits(
 				.where(and(eq(habits.id, id), eq(habits.userId, userId)));
 		}
 
-		const rows = await tx
-			.select()
-			.from(habits)
-			.where(eq(habits.userId, userId))
-			.orderBy(asc(habits.orderNum), asc(habits.createdAt));
-		return rows.map(mapDbHabit);
+		return selectHabitsInOrder(tx, userId);
 	});
 }
 

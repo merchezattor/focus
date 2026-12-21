@@ -1,9 +1,19 @@
 import type { Habit } from "@/types";
 
 /**
+ * The server's answer to a save whose ids are not the user's Habits any more:
+ * a Habit was added or deleted on another device since this page loaded.
+ */
+export class HabitOrderOutOfDateError extends Error {
+	constructor() {
+		super("Habit order is out of date");
+		this.name = "HabitOrderOutOfDateError";
+	}
+}
+
+/**
  * Save the Habit order: every Habit id of the user, first to last. Rejects
- * when the server refuses, for instance because a Habit was added on another
- * device since this page loaded.
+ * when the server refuses, with `HabitOrderOutOfDateError` for a 409.
  */
 export async function sendHabitOrder(ids: string[]): Promise<void> {
 	const res = await fetch("/api/habits/order", {
@@ -11,6 +21,7 @@ export async function sendHabitOrder(ids: string[]): Promise<void> {
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ ids }),
 	});
+	if (res.status === 409) throw new HabitOrderOutOfDateError();
 	if (!res.ok) throw new Error("Habit order request failed");
 }
 
