@@ -4,9 +4,11 @@ name: Auto-merge
 # that commit has passed. The merge gate lives in this workflow; the ruleset on main (ADR 0007)
 # is a second lock, applied by a person. See AGENTS.md, "Merging".
 #
-# CI has passed when `ci-ok` succeeded in every `pull_request` CI run on the head commit. A
-# failed or cancelled job makes `ci-ok` fail, so a red `ci-ok` holds the merge. Any other check
-# that failed on the head commit holds it too.
+# CI has passed when `ci-ok` succeeded in the newest `pull_request` CI run on the head commit,
+# the one with the highest run_number. ci.yml cancels a run when another starts on the same ref,
+# say after a pull request is closed and reopened, so the older runs on the head are not judged.
+# A failed or cancelled job makes `ci-ok` fail, so a red `ci-ok` holds the merge. Any other check
+# that failed on the head commit holds it too, except those of the older CI runs.
 #
 # A pull request is left for a person when it:
 # - changes a gate file (HOLD_PATHS below): the workflows, the Biome and tsconfig settings, the
@@ -17,9 +19,10 @@ name: Auto-merge
 # - has an outstanding "changes requested" review from a person or the reviewer, whatever commit
 #   it is on.
 #
-# The Claude Code Review bot (claude[bot]) is advisory: its review counts only on the head commit,
-# the gate waits while its run on the head is unfinished, and a bot run that failed, was cancelled,
-# timed out or never ran is ignored, with its check runs, so a bot outage never blocks a merge.
+# The Claude Code Review bot (claude[bot]) counts only on the head commit: its "changes requested"
+# there holds the merge, and the gate waits while its run on the head is unfinished. A bot run
+# that failed, was cancelled, timed out or never ran is ignored, with its check runs, so a bot
+# outage never blocks a merge.
 #
 # Merges made with GITHUB_TOKEN don't start other workflows, so CI doesn't
 # rerun on main after an auto-merge. The pull request's own CI run is the check.
@@ -47,7 +50,7 @@ permissions:
 
 env:
   REVIEWER: rolo-rev
-  # The advisory bot: its login as the reviews API reports it, and the name of its workflow.
+  # The review bot: its login as the reviews API reports it, and the name of its workflow.
   BOT: "claude[bot]"
   BOT_RUN: Claude Code Review
   CI_RUN: CI
@@ -103,8 +106,14 @@ jobs:
 
           hold() { echo "::notice title=Not merged #$1::$2"; }
 
-          # The changed paths on stdin that are gate files. grep exits 1 for none.
-          held_files() { grep -E -f <(grep -v '^[[:space:]]*$' <<<"$HOLD_PATHS") || true; }
+          # The changed paths on stdin that are gate files. grep exits 1 for none, and that alone is
+          # no hold. Its exit 2, a pattern that is not a regex, must not read as no gate files: it
+          # is returned, with grep's message on stderr, and the caller holds.
+          held_files() {
+            local rc=0
+            grep -E -f <(grep -v '^[[:space:]]*$' <<<"$HOLD_PATHS") || rc=$?
+            [ "$rc" -le 1 ] || return "$rc"
+          }
 
           # The paths of a pull request's changed files, from the pages of the files API. A rename
           # lists the new path in filename and the old one in previous_filename.
@@ -141,15 +150,24 @@ jobs:
           }
 
           # The list of workflow runs on the head commit on stdin, and the head commit. CI also
-          # runs on main after a merge; the caller asked for the pull request runs only.
+          # runs on main after a merge; the caller asked for the pull request runs only. Only the
+          # newest CI run, the one with the highest run_number, is judged: ci.yml cancels the
+          # older ones, so a cancelled run left on the head must not hold a pull request whose
+          # newer run passed.
           ci_runs_hold() {
             jq -r --arg n "$CI_RUN" --arg s "$1" '
               [.[] | select(.name == $n)] as $ci
               | if ($ci | length) == 0 then "CI has not run on \($s)"
-                elif any($ci[]; .status != "completed") then "a CI run on \($s) is unfinished"
+                elif ($ci | max_by(.run_number)).status != "completed" then "a CI run on \($s) is unfinished"
                 else empty end'
           }
-          ci_run_ids() { jq -r --arg n "$CI_RUN" '.[] | select(.name == $n) | .id'; }
+          # The id of the newest CI run, and the ids of the older ones.
+          ci_run_id() {
+            jq -r --arg n "$CI_RUN" '[.[] | select(.name == $n)] | max_by(.run_number) | .id // empty'
+          }
+          superseded_ci_run_ids() {
+            jq -r --arg n "$CI_RUN" '[.[] | select(.name == $n)] | sort_by(.run_number) | .[:-1][] | .id'
+          }
 
           # The jobs of one CI run on stdin, as an array of {name, conclusion}. The run passed
           # when its `ci-ok` job did. A run without one, say after a rename, holds.
@@ -159,9 +177,9 @@ jobs:
               else "ci-ok did not pass on \($s)" end'
           }
 
-          # The bot's review is observation, but its run still going could yet request changes on
-          # this commit, so wait; the end of the run starts the gate again. Any status but
-          # `completed` is still going. A run that ended, however it ended, is not waited for.
+          # The bot's run still going could yet request changes on this commit, so wait; the end
+          # of the run starts the gate again. Any status but `completed` is still going. A run
+          # that ended, however it ended, is not waited for.
           bot_run_hold() {
             jq -r --arg n "$BOT_RUN" --arg b "$BOT" --arg s "$1" '
               if any(.[]; .name == $n and .status != "completed")
@@ -180,30 +198,38 @@ jobs:
                    | "\(.id)\t\(.name)"'
           }
 
-          # `id<TAB>name` lines on stdin, and the ids of the bot's check runs, one per line: the
-          # names of the failed checks that are not the bot's. The check-runs API does not say
-          # which workflow made a check run, but a job's id is its check run's id, so the bot's
-          # own are skipped by id. By name, another workflow's failing job called the same would
-          # be let through.
+          # `id<TAB>name` lines on stdin, and the ids of the check runs to skip, one per line: the
+          # names of the failed checks that are not skipped. The check-runs API does not say which
+          # workflow made a check run, but a job's id is its check run's id, so the skipped ones
+          # are found by id. By name, another workflow's failing job called the same would be let
+          # through.
           bad_checks() {
-            local botchecks=$1 id name
+            local ignored=$1 id name
             while IFS=$'\t' read -r id name; do
               [ -n "$name" ] || continue
-              case $'\n'"$botchecks"$'\n' in *$'\n'"$id"$'\n'*) continue ;; esac
+              case $'\n'"$ignored"$'\n' in *$'\n'"$id"$'\n'*) continue ;; esac
               echo "$name"
             done
           }
 
           gate() {
-            local pr=$1 view sha files held reason reviews runs ci_ids bot_ids run jobs
-            local botchecks= failed bad ok
+            local pr=$1 view sha files held reason reviews runs ci_id old_ci_ids bot_ids run jobs
+            local ignored= failed bad ok grep_err grep_msg held_rc=0 merge_out
             view=$(gh pr view "$pr" -R "$REPO" --json state,isDraft,baseRefName,headRefOid,labels,isCrossRepository)
             reason=$(state_hold <<<"$view")
             [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
             sha=$(jq -r .headRefOid <<<"$view")
 
             files=$(gh api --paginate "repos/$REPO/pulls/$pr/files" | changed_paths)
-            held=$(held_files <<<"$files" | sort -u)
+            # grep's message goes to a file, not into $held: a warning of grep's, with the exit
+            # status 0, would read as a gate file. A pattern grep rejects holds, naming why.
+            grep_err=$(mktemp)
+            held=$(held_files <<<"$files" 2>"$grep_err") || held_rc=$?
+            grep_msg=$(tr '\n' ' ' <"$grep_err"); rm -f "$grep_err"
+            if [ "$held_rc" -ne 0 ]; then
+              hold "$pr" "matching HOLD_PATHS failed: $grep_msg"; return
+            fi
+            held=$(sort -u <<<"$held")
             if [ -n "$held" ]; then
               hold "$pr" "changes gate files ($(tr '\n' ' ' <<<"$held")), which decide the merge; a person reviews them"; return
             fi
@@ -215,30 +241,32 @@ jobs:
               --jq '.workflow_runs')
             reason=$(ci_runs_hold "$sha" <<<"$runs")
             [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
-            # Every CI run on the head commit must have a `ci-ok` that succeeded.
-            ci_ids=$(ci_run_ids <<<"$runs")
-            for run in $ci_ids; do
-              jobs=$(gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
-                --jq '[.jobs[] | {name, conclusion}]' | jq -s 'add // []')
-              reason=$(ci_ok_hold "$sha" <<<"$jobs")
-              [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
-            done
+            # The newest CI run on the head commit must have a `ci-ok` that succeeded.
+            ci_id=$(ci_run_id <<<"$runs")
+            jobs=$(gh api --paginate "repos/$REPO/actions/runs/$ci_id/jobs?per_page=100" \
+              --jq '[.jobs[] | {name, conclusion}]' | jq -s 'add // []')
+            reason=$(ci_ok_hold "$sha" <<<"$jobs")
+            [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
 
             reason=$(bot_run_hold "$sha" <<<"$runs")
             [ -z "$reason" ] || { hold "$pr" "$reason"; return; }
             # The check runs of the bot's runs that did not succeed are found through the jobs of
-            # those runs: a job's `check_run_url` ends in its check run's id.
+            # those runs: a job's `check_run_url` ends in its check run's id. The older CI runs'
+            # checks are skipped the same way: cancel-in-progress cancels them, and a cancelled
+            # check would hold a pull request whose newest CI run passed.
             bot_ids=$(bot_run_ids <<<"$runs")
-            for run in $bot_ids; do
-              botchecks+=$(gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+            old_ci_ids=$(superseded_ci_run_ids <<<"$runs")
+            for run in $old_ci_ids $bot_ids; do
+              ignored+=$(gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
                 --jq '.jobs[] | .check_run_url | split("/") | last')$'\n'
             done
 
-            # Any other check that failed on this commit also holds the merge, except the bot's.
-            # Fetched first, not read through a process substitution: that would hide a failure of
-            # gh, and an unreadable list of checks must not look like a list of none.
+            # Any other check that failed on this commit also holds the merge, except the bot's
+            # and the older CI runs'. Fetched first, not read through a process substitution: that
+            # would hide a failure of gh, and an unreadable list of checks must not look like a
+            # list of none.
             failed=$(gh api --paginate "repos/$REPO/commits/$sha/check-runs" | failed_checks)
-            bad=$(bad_checks "$botchecks" <<<"$failed")
+            bad=$(bad_checks "$ignored" <<<"$failed")
             [ -z "$bad" ] || { hold "$pr" "failed checks: $(tr '\n' ' ' <<<"$bad")"; return; }
 
             # Mergeability is computed lazily; ask a few times before giving up.
@@ -252,8 +280,11 @@ jobs:
             done
             [ -n "$ok" ] || { hold "$pr" "mergeability still unknown"; return; }
 
-            # --match-head-commit refuses if a commit landed after these checks.
-            gh pr merge "$pr" -R "$REPO" --merge --delete-branch --match-head-commit "$sha"
+            # --match-head-commit refuses if a commit landed after these checks, and a ruleset can
+            # refuse too. Either holds with gh's message: it must not end the job without a notice.
+            if ! merge_out=$(gh pr merge "$pr" -R "$REPO" --merge --delete-branch --match-head-commit "$sha" 2>&1); then
+              hold "$pr" "merge refused: $(tr '\n' ' ' <<<"$merge_out")"; return
+            fi
             echo "::notice title=Merged #$pr::$sha"
           }
 
