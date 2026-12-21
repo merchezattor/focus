@@ -45,7 +45,7 @@ build and route-tree check, the pull request review, and auto-merge. A change th
 loosens or works around a gate needs a very strong reason, stated in the pull request. An
 exemption, a skipped test and a raised timeout each count as loosening.
 
-The Biome configuration on main when the Factory gates landed is the baseline. Rules already off
+The Biome configuration on main when ADR 0007 merged (#46) is the baseline. Rules already off
 stay as they are. Turning another rule off or down, or adding an ignore or override, is a
 loosening. Tightening is welcome as its own ticket.
 
@@ -58,7 +58,7 @@ pull request justifies them, so a person decides:
   of the diff, so the review reads those too.
 
 A hold path is a file that decides what a merge must pass. A pull request that touches one waits
-for a person. The list lives in auto-merge.
+for a person. The list lives in auto-merge (#44).
 
 ## Commits and pull requests
 

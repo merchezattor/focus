@@ -206,7 +206,7 @@ describe("the factory merge path ADR", () => {
 	);
 	const adr = file ? read(`docs/adr/${file}`) : "";
 
-	it("exists", () => {
+	it("is a numbered ADR file in docs/adr", () => {
 		expect(file).toBeDefined();
 	});
 
