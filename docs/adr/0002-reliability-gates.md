@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-10-31.
+Accepted, 2026-10-31. Amended by ADR 0007 (§1, the CI steps, and §8, the ruleset).
 
 ## Context
 

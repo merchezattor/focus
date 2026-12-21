@@ -30,19 +30,25 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Lint (Biome)
-        run: pnpm lint
+      # Exactly what a developer runs before a commit (AGENTS.md, "Checks"):
+      # Biome, typecheck, unit tests, the web build, then the route-tree diff.
+      # The Vite plugin regenerates routeTree.gen.ts during the build, so a diff
+      # means routes changed without the regenerated tree committed.
+      - name: Check
+        run: pnpm check
 
-      - name: Typecheck
-        run: pnpm typecheck
+  # The one job that says whether CI passed. `always()` makes it run, and
+  # report, after a failed or cancelled job too; it passes only when every
+  # needed job succeeded.
+  ci-ok:
+    needs: [ci]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Unit tests
-        run: pnpm test
-
-      # The Vite plugin regenerates routeTree.gen.ts during the build.
-      # A diff means routes changed without the regenerated tree committed.
-      - name: Build web
-        run: pnpm --filter @focus/web build
-
-      - name: Route tree is up to date
-        run: git diff --exit-code apps/web/src/routeTree.gen.ts
+      - name: Every needed job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-ok.mjs
