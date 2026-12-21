@@ -66,6 +66,20 @@ export const updateHabitInputSchema = z
 export type UpdateHabitInput = z.infer<typeof updateHabitInputSchema>;
 
 /**
+ * The user's whole Habit order: every Habit id, first to last. Sending all of
+ * them keeps the write one atomic replacement, whatever a status filter hides.
+ */
+export const reorderHabitsInputSchema = z.object({
+	ids: z
+		.array(z.string().min(1))
+		.min(1)
+		.max(500)
+		.refine((ids) => new Set(ids).size === ids.length, {
+			message: "ids must not repeat a Habit",
+		}),
+});
+
+/**
  * A Check-in is one Habit on one local date (YYYY-MM-DD) from the client.
  * `today` is the client's local date: the server refuses a `date` after it,
  * and never decides that from its own clock (ADR 0006).

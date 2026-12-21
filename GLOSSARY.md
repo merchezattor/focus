@@ -40,6 +40,9 @@ _Avoid_: Other (as a catch-all section name)
 **Habit**
 A daily practice you track. It has a title, an emoji and a status, and can sit under one Goal.
 
+**Habit order**
+The user's own sequence of their Habits, set by dragging them on the Habits page. Today's chips, the Habits page, the calendar's emoji strip and the Habit list from MCP all use it. A new Habit goes last.
+
 **Check-in**
 A mark that a Habit was practised on one local date.
 _Avoid_: Done, Complete (those are task and project statuses)

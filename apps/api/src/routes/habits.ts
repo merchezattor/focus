@@ -10,7 +10,9 @@ import {
 	deleteHabit,
 	GoalNotFoundError,
 	HabitNotFoundError,
+	HabitOrderMismatchError,
 	readHabits,
+	reorderHabits,
 	updateHabit,
 } from "@focus/core/habits";
 import { MAX_CHECK_IN_RANGE_DAYS } from "@focus/core/local-dates";
@@ -18,6 +20,7 @@ import {
 	checkInInputSchema,
 	checkInRangeQuerySchema,
 	createHabitInputSchema,
+	reorderHabitsInputSchema,
 	streaksQuerySchema,
 	updateHabitInputSchema,
 } from "@focus/core/types/habit";
@@ -105,6 +108,29 @@ habitsRouter.put("/", async (c) => {
 			return c.json({ error: "Goal not found" }, 400);
 		}
 		console.error("[HABITS_PUT]", error);
+		return c.json({ error: "Internal Server Error" }, 500);
+	}
+});
+
+// The user's whole Habit order, first to last. Scoped to the signed-in user:
+// the body never names one.
+habitsRouter.put("/order", async (c) => {
+	try {
+		const { user } = c.get("auth");
+		const result = reorderHabitsInputSchema.safeParse(await readJson(c));
+		if (!result.success) {
+			return c.json(
+				{ error: "Invalid habit order", details: result.error.format() },
+				400,
+			);
+		}
+		const habits = await reorderHabits(result.data.ids, user.id);
+		return c.json({ habits });
+	} catch (error) {
+		if (error instanceof HabitOrderMismatchError) {
+			return c.json({ error: "Habit order is out of date" }, 409);
+		}
+		console.error("[HABITS_ORDER_PUT]", error);
 		return c.json({ error: "Internal Server Error" }, 500);
 	}
 });

@@ -5,7 +5,8 @@ import type { CreateHabitInput, Habit, UpdateHabitInput } from "../types/habit";
 import { type ActorType, logAction } from "./actions";
 import { freezeTransition } from "./freeze-periods";
 
-type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+type Db = ReturnType<typeof getDb>;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export class HabitNotFoundError extends Error {
 	constructor() {
@@ -18,6 +19,13 @@ export class GoalNotFoundError extends Error {
 	constructor() {
 		super("Goal not found");
 		this.name = "GoalNotFoundError";
+	}
+}
+
+export class HabitOrderMismatchError extends Error {
+	constructor() {
+		super("Habit order is out of date");
+		this.name = "HabitOrderMismatchError";
 	}
 }
 
@@ -48,13 +56,62 @@ async function assertGoalOwned(tx: Tx, goalId: string, userId: string) {
 	if (found.length === 0) throw new GoalNotFoundError();
 }
 
-export async function readHabits(userId: string): Promise<Habit[]> {
-	const rows = await getDb()
+/**
+ * The user's Habits in Habit order. The one place the order is defined: the
+ * saved order first, then creation for Habits that share an order.
+ */
+async function selectHabitsInOrder(
+	db: Db | Tx,
+	userId: string,
+): Promise<Habit[]> {
+	const rows = await db
 		.select()
 		.from(habits)
 		.where(eq(habits.userId, userId))
 		.orderBy(asc(habits.orderNum), asc(habits.createdAt));
 	return rows.map(mapDbHabit);
+}
+
+export function readHabits(userId: string): Promise<Habit[]> {
+	return selectHabitsInOrder(getDb(), userId);
+}
+
+/**
+ * Save the user's Habit order: `ids[i]` gets order `i`. `ids` must be exactly
+ * the caller's Habits, so another user's id, an unknown id, a missing Habit or
+ * a repeat all fail with nothing written. Every row is rewritten, which also
+ * turns any older duplicate orders into 0..n-1.
+ *
+ * Not logged as an action: a reorder edits no Habit, and `action_type` has no
+ * value for it.
+ */
+export async function reorderHabits(
+	ids: string[],
+	userId: string,
+): Promise<Habit[]> {
+	return getDb().transaction(async (tx) => {
+		const owned = await tx
+			.select({ id: habits.id })
+			.from(habits)
+			.where(eq(habits.userId, userId));
+		const ownedIds = new Set(owned.map((h) => h.id));
+		if (
+			ids.length !== ownedIds.size ||
+			new Set(ids).size !== ids.length ||
+			!ids.every((id) => ownedIds.has(id))
+		) {
+			throw new HabitOrderMismatchError();
+		}
+
+		for (const [index, id] of ids.entries()) {
+			await tx
+				.update(habits)
+				.set({ orderNum: index })
+				.where(and(eq(habits.id, id), eq(habits.userId, userId)));
+		}
+
+		return selectHabitsInOrder(tx, userId);
+	});
 }
 
 export async function createHabit(

@@ -147,6 +147,17 @@ describe("focus_create_habit", () => {
 		expect(queries[1].values).toMatchObject({ status: "working" });
 	});
 
+	it("creates a Habit last in the Habit order", async () => {
+		const queries = useDb([[{ max: 4 }], [habitRow({ orderNum: 5 })]]);
+		const result = await handleCreateHabit(
+			{ title: "Meditate", emoji: "🧘" },
+			agent,
+		);
+		expect(body(result).data.orderNum).toBe(5);
+		expectScopedToUser(queries[0]);
+		expect(queries[1].values).toMatchObject({ orderNum: 5 });
+	});
+
 	it("links a Goal and a description when given", async () => {
 		const queries = useDb([[{ id: GOAL_ID }], [{ max: 0 }], [habitRow()]]);
 		await handleCreateHabit(
@@ -531,6 +542,68 @@ describe("focus_undo_check_in", () => {
 describe("focus_list_habits", () => {
 	const working = habitRow({ goalId: GOAL_ID, description: "Ten minutes" });
 	const streakRows = (status = "working") => [{ id: HABIT_ID, status }];
+
+	describe("the Habit order", () => {
+		// Saved order Zen, Art, Meditate: neither by title nor by creation date.
+		const ZEN = habitRow({
+			id: "z",
+			title: "Zen",
+			orderNum: 0,
+			createdAt: new Date("2026-12-03T00:00:00Z"),
+		});
+		const ART = habitRow({
+			id: "a",
+			title: "Art",
+			orderNum: 1,
+			status: "frozen",
+			createdAt: new Date("2026-12-02T00:00:00Z"),
+		});
+		const MEDITATE = habitRow({ orderNum: 2 });
+		const allStatuses = [
+			{ id: "z", status: "working" },
+			{ id: "a", status: "frozen" },
+			{ id: HABIT_ID, status: "working" },
+		];
+
+		it("lists Habits in the saved order, with each orderNum", async () => {
+			const queries = useDb([[ZEN, ART, MEDITATE], allStatuses, [], []]);
+			const data = body(await handleListHabits({}, agent)).data;
+			expect(data.map((x: { id: string }) => x.id)).toEqual([
+				"z",
+				"a",
+				HABIT_ID,
+			]);
+			expect(data.map((x: { orderNum: number }) => x.orderNum)).toEqual([
+				0, 1, 2,
+			]);
+			expect(queries[0].orderBy).toBe(
+				'"habits"."order_num" asc, "habits"."created_at" asc',
+			);
+			expectScopedToUser(queries[0]);
+		});
+
+		it("keeps the saved order under a status filter", async () => {
+			useDb([[ZEN, ART, MEDITATE], allStatuses, [], []]);
+			const data = body(
+				await handleListHabits({ status: ["working", "frozen"] }, agent),
+			).data;
+			expect(data.map((x: { id: string }) => x.id)).toEqual([
+				"z",
+				"a",
+				HABIT_ID,
+			]);
+			useDb([[ZEN, ART, MEDITATE], allStatuses, [], []]);
+			const working = body(
+				await handleListHabits({ status: "working" }, agent),
+			).data;
+			expect(working.map((x: { id: string }) => x.id)).toEqual(["z", HABIT_ID]);
+		});
+
+		it("says in the tool description that Habits come in the user's order", () => {
+			const list = habitTools.find((t) => t.name === "focus_list_habits");
+			expect(list?.description).toContain("Habit order");
+		});
+	});
 
 	it("computes the Streak as of today in Bangkok", async () => {
 		// By UTC's date (12-21) this would be 2; by Bangkok's (12-22) it is 3.

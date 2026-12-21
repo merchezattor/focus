@@ -12,7 +12,9 @@ import {
 	deleteHabit,
 	GoalNotFoundError,
 	HabitNotFoundError,
+	HabitOrderMismatchError,
 	readHabits,
+	reorderHabits,
 	updateHabit,
 } from "../habits";
 
@@ -69,6 +71,106 @@ describe("habits storage", () => {
 			expectScopedToUser(queries[0]);
 			expect(result.map((x) => x.orderNum)).toEqual([0, 1]);
 			expect(result[0]).toMatchObject({ title: "Meditate", emoji: "🧘" });
+		});
+
+		it("reads the Habits in their saved order, then by creation", async () => {
+			const queries = useDb([[]]);
+			await readHabits(USER);
+			expect(queries[0].orderBy).toBe(
+				'"habits"."order_num" asc, "habits"."created_at" asc',
+			);
+		});
+	});
+
+	describe("reorderHabits", () => {
+		const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+		const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+		const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+		const owned = [{ id: A }, { id: B }, { id: C }];
+		const reordered = [
+			habitRow({ id: C, orderNum: 0 }),
+			habitRow({ id: A, orderNum: 1 }),
+			habitRow({ id: B, orderNum: 2 }),
+		];
+
+		it("writes each Habit's position as its order, 0 to n-1", async () => {
+			const queries = useDb([owned, [], [], [], reordered]);
+			const result = await reorderHabits([C, A, B], USER);
+			expect(ops(queries)).toEqual([
+				"select habits",
+				"update habits",
+				"update habits",
+				"update habits",
+				"select habits",
+			]);
+			expect(queries.slice(1, 4).map((q) => q.values)).toEqual([
+				{ orderNum: 0 },
+				{ orderNum: 1 },
+				{ orderNum: 2 },
+			]);
+			expect(queries.slice(1, 4).map((q) => q.params)).toEqual([
+				expect.arrayContaining([C]),
+				expect.arrayContaining([A]),
+				expect.arrayContaining([B]),
+			]);
+			expect(result.map((h) => h.id)).toEqual([C, A, B]);
+		});
+
+		it("scopes the read and every order write to the caller", async () => {
+			const queries = useDb([owned, [], [], [], reordered]);
+			await reorderHabits([C, A, B], USER);
+			expect(queries).toHaveLength(5);
+			for (const q of queries) expectScopedToUser(q);
+		});
+
+		it("returns the Habits read back in their saved order", async () => {
+			const queries = useDb([owned, [], [], [], reordered]);
+			await reorderHabits([C, A, B], USER);
+			expect(queries[4].orderBy).toBe(
+				'"habits"."order_num" asc, "habits"."created_at" asc',
+			);
+		});
+
+		it("refuses an order that names another user's Habit, and writes nothing", async () => {
+			const queries = useDb([owned]);
+			await expect(
+				reorderHabits([A, B, "someone-elses"], USER),
+			).rejects.toBeInstanceOf(HabitOrderMismatchError);
+			expect(ops(queries)).toEqual(["select habits"]);
+			expectScopedToUser(queries[0]);
+		});
+
+		it("refuses an order that leaves out one of the caller's Habits, and writes nothing", async () => {
+			const queries = useDb([owned]);
+			await expect(reorderHabits([A, B], USER)).rejects.toBeInstanceOf(
+				HabitOrderMismatchError,
+			);
+			expect(ops(queries)).toEqual(["select habits"]);
+		});
+
+		it("refuses an order that repeats a Habit, and writes nothing", async () => {
+			const queries = useDb([owned]);
+			await expect(reorderHabits([A, A, B], USER)).rejects.toBeInstanceOf(
+				HabitOrderMismatchError,
+			);
+			expect(ops(queries)).toEqual(["select habits"]);
+		});
+
+		it("puts a new Habit after every Habit in the saved order", async () => {
+			// A reorder leaves the orders 0..2, so the next Habit gets 3.
+			const queries = useDb([
+				owned,
+				[],
+				[],
+				[],
+				reordered,
+				[{ max: 2 }],
+				[habitRow({ orderNum: 3 })],
+			]);
+			await reorderHabits([C, A, B], USER);
+			await createHabit({ title: "Stretch", emoji: "🤸" }, USER);
+			expectScopedToUser(queries[5]);
+			expect(queries[6].values).toMatchObject({ orderNum: 3 });
 		});
 	});
 
