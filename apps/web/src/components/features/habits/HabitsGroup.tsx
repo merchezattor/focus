@@ -110,9 +110,7 @@ export function HabitsGroup({ habits, streaks, goals }: HabitsGroupProps) {
 						state={rowState(habit.id)}
 						busy={busy[habit.id] ?? false}
 						onToggle={() => toggle(habit)}
-						onEdit={() => {
-							if (goals) setEditing(habit);
-						}}
+						onEdit={goals ? () => setEditing(habit) : undefined}
 					/>
 				))}
 			</div>
@@ -133,14 +131,18 @@ interface HabitRowProps {
 	state: RowState;
 	busy: boolean;
 	onToggle: () => void;
-	onEdit: () => void;
+	/** Undefined while Edit Habit is unavailable: the row is not clickable then. */
+	onEdit?: () => void;
 }
 
 function HabitRow({ habit, state, busy, onToggle, onEdit }: HabitRowProps) {
 	return (
 		<div
 			data-testid="habit-row"
-			className="group flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-all hover:bg-accent/50"
+			className={cn(
+				"group flex items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-all",
+				onEdit && "cursor-pointer hover:bg-accent/50",
+			)}
 			onClick={onEdit}
 		>
 			<Checkbox

@@ -181,16 +181,17 @@ describe("DashboardClient (Today)", () => {
 	it("shows the Habits group and checks in while the Goals are loading or failed, but opens Edit Habit only once they have loaded", async () => {
 		// Edit Habit opened before the Goals load would show an empty Goal select
 		// for a Habit that has a Goal; a failed Goals query must not hide Check-in.
-		HTMLElement.prototype.hasPointerCapture = vi.fn().mockReturnValue(false);
-		HTMLElement.prototype.setPointerCapture = vi.fn();
-		HTMLElement.prototype.releasePointerCapture = vi.fn();
-		HTMLElement.prototype.scrollIntoView = vi.fn();
 		const fetchMock = vi.fn().mockResolvedValue({ ok: true });
 		vi.stubGlobal("fetch", fetchMock);
 		const { user, rerender } = renderDashboard({ goals: undefined });
 
 		expect(screen.getByTestId("today-habits-group")).toHaveTextContent(
 			"Habits 0/1",
+		);
+		// Not clickable while Edit Habit is unavailable, so it must not look so.
+		expect(screen.getByTestId("habit-row")).not.toHaveClass("cursor-pointer");
+		expect(screen.getByTestId("habit-row")).not.toHaveClass(
+			"hover:bg-accent/50",
 		);
 		await user.click(screen.getByText("Meditate"));
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -201,6 +202,10 @@ describe("DashboardClient (Today)", () => {
 		expect(fetchMock.mock.calls[0][0]).toBe("/api/habits/check-ins");
 
 		rerender(dashboard({ goals: [] }));
+		expect(screen.getByTestId("habit-row")).toHaveClass(
+			"cursor-pointer",
+			"hover:bg-accent/50",
+		);
 		await user.click(screen.getByText("Meditate"));
 		expect(await screen.findByRole("dialog")).toBeInTheDocument();
 	});
