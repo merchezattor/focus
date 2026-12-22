@@ -2,8 +2,7 @@ import { differenceInCalendarDays, startOfDay } from "date-fns";
 
 /**
  * Whole calendar days from `today` to the Milestone's date: 0 on the day
- * itself, negative once it is past. Same rule as UpcomingMilestonesCard and
- * the Upcoming/Past split on the Milestones page.
+ * itself, negative once it is past.
  */
 export function daysUntilMilestone(
 	targetDate: Date | string,

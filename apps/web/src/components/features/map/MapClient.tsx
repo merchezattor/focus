@@ -20,7 +20,7 @@ const PRIORITY_COLORS: Record<string, string> = PRIORITY_COLOR_MAP;
 
 import "@xyflow/react/dist/style.css";
 import type { Goal, MilestoneWithLinks, Project, Task } from "@/types";
-import { buildMap, mapNodeSize } from "./buildMap";
+import { buildMap, type MapNodeType, mapNodeSize } from "./buildMap";
 
 interface MapClientProps {
 	initialProjects: Project[];
@@ -159,7 +159,7 @@ const nodeTypes = {
 	"goal-node": GoalNode,
 	"project-node": ProjectNode,
 	"milestone-node": MilestoneNode,
-};
+} satisfies Record<MapNodeType, unknown>;
 
 export function MapClient({
 	initialProjects,

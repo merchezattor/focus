@@ -197,6 +197,30 @@ describe("buildMap Milestones", () => {
 		expect(arrows.map((edge) => edge.source)).toEqual([projNode("live")]);
 	});
 
+	it("shows a Milestone linked to a Goal and an Archived or Complete Project with one arrow, from the Goal", () => {
+		const { nodes, edges } = buildMap({
+			goals: [createGoal({ id: "g1" })],
+			projects: [
+				createProject({ id: "old", status: "archived" }),
+				createProject({ id: "done", status: "complete" }),
+			],
+			tasks: [],
+			milestones: [
+				createMilestone({
+					id: "m1",
+					targetDate: upcoming,
+					goalIds: ["g1"],
+					projectIds: ["old", "done"],
+				}),
+			],
+			today,
+		});
+
+		expect(milestoneNodes(nodes)).toHaveLength(1);
+		const arrows = edgesInto(edges, "milestone-m1");
+		expect(arrows.map((edge) => edge.source)).toEqual([goalNode("g1")]);
+	});
+
 	it("shows a Milestone dated today with the label Today", () => {
 		const { nodes } = buildMap({
 			goals: [],

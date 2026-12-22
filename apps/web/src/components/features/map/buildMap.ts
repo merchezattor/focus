@@ -12,7 +12,16 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const dagre = require("@dagrejs/dagre");
 
-export type MapNode = Node & { position: { x: number; y: number } };
+export type MapNodeType =
+	| "goal-node"
+	| "project-node"
+	| "task-summary"
+	| "milestone-node";
+
+export type MapNode = Node & {
+	type: MapNodeType;
+	position: { x: number; y: number };
+};
 export type MapEdge = Edge;
 
 export interface MapInput {
@@ -24,18 +33,23 @@ export interface MapInput {
 	today: Date;
 }
 
-const nodeSize = { width: 200, height: 50 };
-const summaryNodeSize = { width: 180, height: 120 };
-const milestoneNodeSize = { width: 200, height: 76 };
+const NODE_SIZES: Record<MapNodeType, { width: number; height: number }> = {
+	"goal-node": { width: 200, height: 50 },
+	"project-node": { width: 200, height: 50 },
+	"task-summary": { width: 180, height: 120 },
+	"milestone-node": { width: 200, height: 76 },
+};
 
 /** The box a node is drawn in. Dagre lays out with it and the node renders at it. */
-export function mapNodeSize(type: string | undefined) {
-	if (type === "task-summary") return summaryNodeSize;
-	if (type === "milestone-node") return milestoneNodeSize;
-	return nodeSize;
+export function mapNodeSize(type: MapNodeType) {
+	return NODE_SIZES[type];
 }
 
-function getLayoutedElements(nodes: Node[], edges: Edge[], direction = "TB") {
+function getLayoutedElements(
+	nodes: MapNode[],
+	edges: Edge[],
+	direction = "TB",
+) {
 	const dagreGraph = new dagre.graphlib.Graph();
 	dagreGraph.setDefaultEdgeLabel(() => ({}));
 
@@ -76,12 +90,6 @@ function getLayoutedElements(nodes: Node[], edges: Edge[], direction = "TB") {
 	return { nodes: newNodes, edges };
 }
 
-/**
- * The Map: Goals, Projects and task summaries as before, plus each upcoming
- * Milestone that has at least one linked Goal or Project on the Map. Each such
- * linked node gets an arrow into the Milestone, which dagre then ranks below
- * all of them.
- */
 export function buildMap({
 	goals,
 	projects,
@@ -89,7 +97,7 @@ export function buildMap({
 	milestones,
 	today,
 }: MapInput): { nodes: MapNode[]; edges: MapEdge[] } {
-	const nodes: Node[] = [];
+	const nodes: MapNode[] = [];
 	const edges: Edge[] = [];
 
 	for (const goal of goals) {
