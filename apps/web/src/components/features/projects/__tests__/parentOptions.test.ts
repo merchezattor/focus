@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { createGoal, createProject } from "@/test/fixtures";
-import { buildParentSections } from "../parentOptions";
+import { buildParentSections, decodeTarget } from "../parentOptions";
+
+describe("decodeTarget", () => {
+	it("decodes a goal or project value into its type and id", () => {
+		expect(decodeTarget("goal:abc")).toEqual({ type: "goal", id: "abc" });
+		expect(decodeTarget("project:def")).toEqual({ type: "project", id: "def" });
+	});
+
+	it("keeps colons that are part of the id", () => {
+		expect(decodeTarget("project:a:b")).toEqual({ type: "project", id: "a:b" });
+	});
+
+	it("decodes none and anything unknown to null", () => {
+		expect(decodeTarget("none")).toBeNull();
+		expect(decodeTarget("")).toBeNull();
+		expect(decodeTarget("habit:abc")).toBeNull();
+		expect(decodeTarget("goal:")).toBeNull();
+	});
+});
 
 describe("buildParentSections", () => {
 	it("orders sections No Parent, Goals, Groups, then each status, and omits empty ones", () => {
@@ -33,6 +51,40 @@ describe("buildParentSections", () => {
 			"No Parent",
 			"Working projects",
 		]);
+	});
+
+	it("marks only the No Parent section to render without a heading", () => {
+		const sections = buildParentSections({
+			goals: [createGoal({ id: "g1", name: "Goal" })],
+			projects: [
+				createProject({ id: "w", name: "Working one", status: "working" }),
+				createProject({ id: "grp", name: "A group", kind: "group" }),
+			],
+		});
+
+		expect(sections.filter((s) => s.hideHeading).map((s) => s.label)).toEqual([
+			"No Parent",
+		]);
+	});
+
+	it("leaves out No Parent when asked, keeping the other sections and their order", () => {
+		const sections = buildParentSections({
+			includeNoParent: false,
+			goals: [createGoal({ id: "g1", name: "Goal" })],
+			projects: [
+				createProject({ id: "w", name: "Working one", status: "working" }),
+				createProject({ id: "grp", name: "A group", kind: "group" }),
+			],
+		});
+
+		expect(sections.map((s) => s.label)).toEqual([
+			"Goals",
+			"Groups",
+			"Working projects",
+		]);
+		expect(
+			sections.flatMap((s) => s.options.map((o) => o.value)),
+		).not.toContain("none");
 	});
 
 	it("sorts each section by name and puts every group in Groups whatever its status", () => {

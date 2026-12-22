@@ -38,7 +38,13 @@ import { reportCheckInFailure, sendCheckIn } from "@/lib/check-ins";
 import { toLocalDateString } from "@/lib/local-date";
 import { PRIORITY_BG_CLASSES, PRIORITY_COLORS } from "@/lib/priority-colors";
 import { HABITS_QUERY_KEY, habitCheckInsQuery } from "@/lib/queries";
-import type { Habit, HabitCheckIn, Milestone, Project, Task } from "@/types";
+import type {
+	Habit,
+	HabitCheckIn,
+	MilestoneWithLinks,
+	Project,
+	Task,
+} from "@/types";
 import { HabitDayPicker } from "./HabitDayPicker";
 
 const NO_HABITS: ReadonlySet<string> = new Set();
@@ -64,7 +70,7 @@ export function UpcomingClient({
 }: {
 	tasks: Task[];
 	projects: Project[];
-	milestones: Milestone[];
+	milestones: MilestoneWithLinks[];
 	habits: Habit[];
 }) {
 	const router = useRouter();

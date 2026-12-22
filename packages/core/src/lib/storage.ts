@@ -25,9 +25,17 @@ import {
 	projects,
 	tasks,
 } from "../db/schema";
-import type { Comment, Goal, Milestone, Project, Task } from "../types";
+import type {
+	Comment,
+	Goal,
+	Milestone,
+	MilestoneLinksUpdate,
+	Project,
+	Task,
+} from "../types";
 
 import { type ActionType, type ActorType, logAction } from "./actions";
+import { type DbOrTx, replaceMilestoneLinks } from "./milestone-links";
 
 export interface ProjectStat {
 	projectId: string;
@@ -390,21 +398,40 @@ export async function readMilestones(userId: string): Promise<Milestone[]> {
 	return dbMilestones.map(mapDbMilestone);
 }
 
+// With links, the Milestone write and its links are one transaction: a rejected
+// link leaves no half-made Milestone. Without, it is the plain write MCP uses.
+async function withLinks<T>(
+	milestoneId: string,
+	userId: string,
+	links: MilestoneLinksUpdate | undefined,
+	write: (db: DbOrTx) => PromiseLike<T>,
+): Promise<T> {
+	if (!links) return write(getDb());
+	return getDb().transaction(async (tx) => {
+		const result = await write(tx);
+		await replaceMilestoneLinks(tx, milestoneId, links, userId);
+		return result;
+	});
+}
+
 export async function createMilestone(
 	milestone: Milestone,
 	userId: string,
 	actorType: ActorType = "user",
 	tokenName?: string,
+	links?: MilestoneLinksUpdate,
 ): Promise<void> {
-	await getDb().insert(milestones).values({
-		id: milestone.id,
-		title: milestone.title,
-		description: milestone.description,
-		target_date: milestone.targetDate,
-		userId,
-		createdAt: milestone.createdAt,
-		updatedAt: milestone.updatedAt,
-	});
+	await withLinks(milestone.id, userId, links, (db) =>
+		db.insert(milestones).values({
+			id: milestone.id,
+			title: milestone.title,
+			description: milestone.description,
+			target_date: milestone.targetDate,
+			userId,
+			createdAt: milestone.createdAt,
+			updatedAt: milestone.updatedAt,
+		}),
+	);
 
 	logAction({
 		entityId: milestone.id,
@@ -412,7 +439,7 @@ export async function createMilestone(
 		actorId: userId,
 		actorType,
 		actionType: "create",
-		changes: { title: milestone.title },
+		changes: { title: milestone.title, ...links },
 		metadata: { title: milestone.title, tokenName },
 		userId,
 	});
@@ -424,6 +451,7 @@ export async function updateMilestone(
 	actorId: string,
 	actorType: ActorType = "user",
 	tokenName?: string,
+	links?: MilestoneLinksUpdate,
 ): Promise<void> {
 	const dbUpdates: Record<string, unknown> = {};
 	if (updates.title !== undefined) dbUpdates.title = updates.title;
@@ -433,17 +461,20 @@ export async function updateMilestone(
 		dbUpdates.target_date = updates.targetDate;
 	if (updates.updatedAt !== undefined) dbUpdates.updatedAt = updates.updatedAt;
 
-	if (Object.keys(dbUpdates).length === 0) return;
+	// A links-only update still changes the Milestone, so it bumps updatedAt.
+	if (Object.keys(dbUpdates).length === 0 && !links) return;
 
 	if (dbUpdates.updatedAt === undefined) {
 		dbUpdates.updatedAt = new Date();
 	}
 
-	const result = await getDb()
-		.update(milestones)
-		.set(dbUpdates)
-		.where(and(eq(milestones.id, id), eq(milestones.userId, actorId)))
-		.returning({ title: milestones.title });
+	const result = await withLinks(id, actorId, links, (db) =>
+		db
+			.update(milestones)
+			.set(dbUpdates)
+			.where(and(eq(milestones.id, id), eq(milestones.userId, actorId)))
+			.returning({ title: milestones.title }),
+	);
 
 	logAction({
 		entityId: id,
@@ -451,7 +482,7 @@ export async function updateMilestone(
 		actorId,
 		actorType,
 		actionType: "update",
-		changes: updates,
+		changes: { ...updates, ...links },
 		metadata: { title: result[0]?.title, tokenName },
 		userId: actorId,
 	});

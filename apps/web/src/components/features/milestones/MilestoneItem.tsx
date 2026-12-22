@@ -4,19 +4,26 @@ import { format } from "date-fns";
 import { useSetAtom } from "jotai";
 import { Calendar, Pencil } from "lucide-react";
 import { memo } from "react";
+import { ProjectBadge } from "@/components/features/projects/ProjectBadge";
 import { Button } from "@/components/ui/button";
 import { milestoneToEditAtom } from "@/lib/atoms";
 import { cn } from "@/lib/utils";
-import type { Milestone } from "@/types";
+import type { Goal, MilestoneWithLinks, Project } from "@/types";
+import { resolveMilestoneLinks } from "./milestoneLinks";
 
 interface MilestoneItemProps {
-	milestone: Milestone;
+	milestone: MilestoneWithLinks;
+	goals: Goal[];
+	projects: Project[];
 }
 
 export const MilestoneItem = memo(function MilestoneItem({
 	milestone,
+	goals,
+	projects,
 }: MilestoneItemProps) {
 	const setMilestoneToEdit = useSetAtom(milestoneToEditAtom);
+	const links = resolveMilestoneLinks(milestone, goals, projects);
 
 	return (
 		<div
@@ -45,6 +52,20 @@ export const MilestoneItem = memo(function MilestoneItem({
 						Created {format(new Date(milestone.createdAt), "MMM d, yyyy")}
 					</span>
 				</div>
+				{links.length > 0 ? (
+					// flex-wrap: several chips wrap onto more lines at phone width.
+					<div className="mt-2 flex flex-wrap gap-1.5">
+						{links.map((link) => (
+							<span
+								key={link.value}
+								data-testid="milestone-link"
+								className="min-w-0 max-w-full"
+							>
+								<ProjectBadge name={link.name} color={link.color} />
+							</span>
+						))}
+					</div>
+				) : null}
 			</div>
 
 			<Button

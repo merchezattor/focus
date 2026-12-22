@@ -6,17 +6,22 @@ import { useEffect, useState } from "react";
 import { SiteHeader } from "@/components/layout/site-header";
 import { Button } from "@/components/ui/button";
 import { isAddMilestoneOpenAtom } from "@/lib/atoms";
-import type { Milestone } from "@/types";
+import type { Goal, MilestoneWithLinks, Project } from "@/types";
 import { MilestoneList } from "./MilestoneList";
 
 interface MilestonesPageClientProps {
-	initialMilestones: Milestone[];
+	initialMilestones: MilestoneWithLinks[];
+	goals: Goal[];
+	projects: Project[];
 }
 
 export function MilestonesPageClient({
 	initialMilestones,
+	goals,
+	projects,
 }: MilestonesPageClientProps) {
-	const [milestones, setMilestones] = useState<Milestone[]>(initialMilestones);
+	const [milestones, setMilestones] =
+		useState<MilestoneWithLinks[]>(initialMilestones);
 	const setAddMilestoneOpen = useSetAtom(isAddMilestoneOpenAtom);
 
 	useEffect(() => {
@@ -34,7 +39,11 @@ export function MilestonesPageClient({
 						Add Milestone
 					</Button>
 				</div>
-				<MilestoneList milestones={milestones} />
+				<MilestoneList
+					milestones={milestones}
+					goals={goals}
+					projects={projects}
+				/>
 			</div>
 		</>
 	);

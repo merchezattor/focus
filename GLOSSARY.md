@@ -35,6 +35,14 @@ Status of a project that is finished.
 Status of a project or habit that is put away.
 _Avoid_: Other (as a catch-all section name)
 
+## Milestones
+
+**Milestone**
+A dated moment you work toward. It has a title, an optional description and a date.
+
+**Milestone link**
+A connection from a Milestone to a Goal or Project (a Group counts as a Project). It is many-to-many: a Milestone has any number of links, and a Goal or Project can link to any number of Milestones. It is separate from Parent: linking never changes a project's Parent.
+
 ## Habits
 
 **Habit**

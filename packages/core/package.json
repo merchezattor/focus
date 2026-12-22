@@ -10,6 +10,7 @@
 		"./storage": "./src/lib/storage.ts",
 		"./actions": "./src/lib/actions.ts",
 		"./habits": "./src/lib/habits.ts",
+		"./milestone-links": "./src/lib/milestone-links.ts",
 		"./check-ins": "./src/lib/check-ins.ts",
 		"./local-dates": "./src/lib/local-dates.ts",
 		"./crypto": "./src/lib/crypto.ts",

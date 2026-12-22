@@ -10,6 +10,16 @@ export interface ParentOption {
 export interface ParentSection {
 	label: string;
 	options: ParentOption[];
+	hideHeading?: boolean;
+}
+
+export function decodeTarget(
+	value: string,
+): { type: "goal" | "project"; id: string } | null {
+	const [type, ...rest] = value.split(":");
+	const id = rest.join(":");
+	if ((type === "goal" || type === "project") && id) return { type, id };
+	return null;
 }
 
 const STATUS_SECTIONS: Array<{ status: Project["status"]; label: string }> = [
@@ -55,10 +65,13 @@ export function buildParentSections({
 	goals,
 	projects: allProjects,
 	editingProjectId,
+	includeNoParent = true,
 }: {
 	goals: Goal[];
 	projects: Project[];
 	editingProjectId?: string;
+	/** The Milestone "Linked to" picker reuses these sections without "No Parent". */
+	includeNoParent?: boolean;
 }): ParentSection[] {
 	const excluded = editingProjectId
 		? collectSelfAndDescendantIds(allProjects, editingProjectId)
@@ -66,7 +79,15 @@ export function buildParentSections({
 	const projects = allProjects.filter((p) => !excluded.has(p.id));
 
 	const sections: ParentSection[] = [
-		{ label: "No Parent", options: [{ value: "none", label: "No Parent" }] },
+		...(includeNoParent
+			? [
+					{
+						label: "No Parent",
+						hideHeading: true,
+						options: [{ value: "none", label: "No Parent" }],
+					},
+				]
+			: []),
 		{
 			label: "Goals",
 			options: [...goals].sort(byName).map((goal) => ({
