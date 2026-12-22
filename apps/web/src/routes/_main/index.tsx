@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { DashboardClient } from "@/components/features/dashboard/DashboardClient";
 import { toLocalDateString } from "@/lib/local-date";
 import {
+	goalsQuery,
 	habitStreaksQuery,
 	habitsQuery,
 	milestonesQuery,
@@ -20,9 +21,11 @@ function Dashboard() {
 	const projects = useQuery(projectsQuery(false));
 	const stats = useQuery(projectStatsQuery("actionable"));
 	const milestones = useQuery(milestonesQuery());
-	// The habit chips don't hold up the page; they appear once both have loaded.
+	// The Habits group doesn't hold up the page; it appears once both have loaded.
 	const habits = useQuery(habitsQuery());
 	const habitStreaks = useQuery(habitStreaksQuery(toLocalDateString()));
+	// Only for the Goal select of Edit Habit, opened from a Habit row.
+	const goals = useQuery(goalsQuery());
 
 	if (!tasks.data || !projects.data || !stats.data || !milestones.data) {
 		return <div className="flex-1 p-6">Loading today's tasks...</div>;
@@ -36,6 +39,7 @@ function Dashboard() {
 			initialMilestones={milestones.data}
 			habits={habits.data}
 			habitStreaks={habitStreaks.data}
+			goals={goals.data}
 			title="Today"
 			filterType="today"
 		/>

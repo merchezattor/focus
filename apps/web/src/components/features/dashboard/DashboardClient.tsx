@@ -9,7 +9,7 @@ import { FocusProjectsCard } from "@/components/features/dashboard/FocusProjects
 import { NextTasksCard } from "@/components/features/dashboard/NextTasksCard";
 import { getNextTasksByProjectType } from "@/components/features/dashboard/task-groups";
 import { UpcomingMilestonesCard } from "@/components/features/dashboard/UpcomingMilestonesCard";
-import { HabitChips } from "@/components/features/habits/HabitChips";
+import { HabitsGroup } from "@/components/features/habits/HabitsGroup";
 import { LinkKanban } from "@/components/features/projects/LinkKanban";
 import { AddTaskDialog } from "@/components/features/tasks/AddTaskDialog";
 import { EditTaskDialog } from "@/components/features/tasks/EditTaskDialog";
@@ -19,16 +19,25 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { tasksAtom } from "@/lib/atoms";
 import type { ProjectStat } from "@/lib/storage";
-import type { Habit, HabitStreak, Milestone, Project, Task } from "@/types";
+import type {
+	Goal,
+	Habit,
+	HabitStreak,
+	Milestone,
+	Project,
+	Task,
+} from "@/types";
 
 interface DashboardClientProps {
 	initialTasks: Task[];
 	initialProjects: Project[];
 	initialProjectStats: ProjectStat[];
 	initialMilestones: Milestone[];
-	/** Today only: Working Habits are checked in from a chip row. */
+	/** Today only: Working Habits are checked in from the Habits group. */
 	habits?: Habit[];
 	habitStreaks?: Record<string, HabitStreak>;
+	/** For the Goal select of the Edit Habit dialog opened from a Habit row. */
+	goals?: Goal[];
 	title?: string;
 	filterType?: "all" | "today";
 }
@@ -40,6 +49,7 @@ export function DashboardClient({
 	initialMilestones,
 	habits,
 	habitStreaks,
+	goals,
 	title,
 	filterType = "all",
 }: DashboardClientProps) {
@@ -256,15 +266,22 @@ export function DashboardClient({
 							</Card>
 						</div>
 					)}
-					{!selectedProjectId &&
-						filterType === "today" &&
-						habits &&
-						habitStreaks && (
-							<HabitChips habits={habits} streaks={habitStreaks} />
-						)}
 					{!selectedProjectId && filterType === "today" ? (
 						<NextTasksCard
 							groups={nextTaskGroups}
+							habitsGroup={
+								// Both queries must have landed: a Habit whose Streak is not
+								// read yet would show a wrong zero. No Working Habit, no group.
+								habits &&
+								habitStreaks &&
+								habits.some((h) => h.status === "working") ? (
+									<HabitsGroup
+										habits={habits}
+										streaks={habitStreaks}
+										goals={goals ?? []}
+									/>
+								) : null
+							}
 							onToggle={handleToggle}
 							onEdit={handleEdit}
 						/>
