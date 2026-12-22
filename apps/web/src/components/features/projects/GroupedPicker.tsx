@@ -68,7 +68,10 @@ export function GroupedPicker({
 					aria-expanded={open}
 					className="w-full justify-between font-normal"
 				>
-					<span className="truncate">{triggerLabel}</span>
+					{/* w-0 flex-1: the label adds nothing to the trigger's min-content width, so a long list of names truncates instead of widening the dialog. */}
+					<span className="w-0 min-w-0 flex-1 truncate text-left">
+						{triggerLabel}
+					</span>
 					<ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
 				</Button>
 			</PopoverTrigger>
