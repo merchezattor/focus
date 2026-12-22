@@ -128,83 +128,99 @@ export function HabitDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent>
+			{/* No taller than the screen: the fields scroll and the buttons stay in view. */}
+			<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col">
 				<DialogTitle>{habitToEdit ? "Edit Habit" : "Add Habit"}</DialogTitle>
 				<DialogDescription className="sr-only">
 					{habitToEdit ? "Edit an existing habit" : "Create a new habit"}
 				</DialogDescription>
-				<form onSubmit={handleSubmit} className="space-y-4">
-					<div className="space-y-2">
-						<label className="text-sm font-medium" htmlFor="habit-title">
-							Title
-						</label>
-						<Input
-							id="habit-title"
-							placeholder="Habit title"
-							value={title}
-							onChange={(e) => setTitle(e.target.value)}
-							required
-						/>
-					</div>
-
-					<div className="space-y-2">
-						<span className="text-sm font-medium">Emoji</span>
-						<EmojiPicker value={emoji} onChange={setEmoji} />
-					</div>
-
-					<div className="space-y-2">
-						<label className="text-sm font-medium" htmlFor="habit-description">
-							Description
-						</label>
-						<Textarea
-							id="habit-description"
-							placeholder="Description (optional)"
-							value={description}
-							onChange={(e) => setDescription(e.target.value)}
-						/>
-					</div>
-
-					<div className="grid grid-cols-2 gap-4">
+				<form onSubmit={handleSubmit} className="flex min-h-0 flex-col gap-4">
+					<div
+						data-testid="habit-dialog-fields"
+						className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1"
+					>
 						<div className="space-y-2">
-							<span className="text-sm font-medium">Goal</span>
-							<Select value={goalId} onValueChange={setGoalId}>
-								<SelectTrigger className="w-full" aria-label="Goal">
-									<SelectValue placeholder="No Goal" />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value={NO_GOAL}>No Goal</SelectItem>
-									{goals.map((g) => (
-										<SelectItem key={g.id} value={g.id}>
-											{g.name}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
+							<label className="text-sm font-medium" htmlFor="habit-title">
+								Title
+							</label>
+							<Input
+								id="habit-title"
+								placeholder="Habit title"
+								value={title}
+								onChange={(e) => setTitle(e.target.value)}
+								required
+							/>
 						</div>
 
-						{habitToEdit && (
+						<div className="space-y-2">
+							<span className="text-sm font-medium">Emoji</span>
+							<EmojiPicker
+								value={emoji}
+								onChange={setEmoji}
+								currentEmoji={habitToEdit?.emoji}
+							/>
+						</div>
+
+						<div className="space-y-2">
+							<label
+								className="text-sm font-medium"
+								htmlFor="habit-description"
+							>
+								Description
+							</label>
+							<Textarea
+								id="habit-description"
+								placeholder="Description (optional)"
+								value={description}
+								onChange={(e) => setDescription(e.target.value)}
+							/>
+						</div>
+
+						<div className="grid grid-cols-2 gap-4">
 							<div className="space-y-2">
-								<span className="text-sm font-medium">Status</span>
-								<Select
-									value={status}
-									onValueChange={(v) => setStatus(v as HabitStatus)}
-								>
-									<SelectTrigger className="w-full" aria-label="Status">
-										<SelectValue />
+								<span className="text-sm font-medium">Goal</span>
+								<Select value={goalId} onValueChange={setGoalId}>
+									<SelectTrigger className="w-full" aria-label="Goal">
+										<SelectValue placeholder="No Goal" />
 									</SelectTrigger>
 									<SelectContent>
-										{HABIT_STATUS_OPTIONS.map((o) => (
-											<SelectItem key={o.value} value={o.value}>
-												{o.label}
+										<SelectItem value={NO_GOAL}>No Goal</SelectItem>
+										{goals.map((g) => (
+											<SelectItem key={g.id} value={g.id}>
+												{g.name}
 											</SelectItem>
 										))}
 									</SelectContent>
 								</Select>
 							</div>
-						)}
+
+							{habitToEdit && (
+								<div className="space-y-2">
+									<span className="text-sm font-medium">Status</span>
+									<Select
+										value={status}
+										onValueChange={(v) => setStatus(v as HabitStatus)}
+									>
+										<SelectTrigger className="w-full" aria-label="Status">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											{HABIT_STATUS_OPTIONS.map((o) => (
+												<SelectItem key={o.value} value={o.value}>
+													{o.label}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</div>
+							)}
+						</div>
 					</div>
 
-					<div className="flex justify-end gap-2 pt-4">
+					<div
+						data-testid="habit-dialog-actions"
+						className="flex shrink-0 justify-end gap-2 pt-2"
+					>
 						<Button
 							type="button"
 							variant="outline"

@@ -218,6 +218,14 @@ describe("HabitsPageClient", () => {
 		expect(rows[2]).toHaveTextContent("Archived");
 	});
 
+	it("shows a flag emoji on its Habit's row", () => {
+		const japanese = createHabit({ id: "h9", title: "Japanese", emoji: "🇯🇵" });
+		renderPage({ habits: [japanese] });
+		const [row] = screen.getAllByTestId("habit-row");
+		expect(row).toHaveTextContent("🇯🇵");
+		expect(row).toHaveTextContent("Japanese");
+	});
+
 	it("each row shows its current Streak and Longest streak", () => {
 		renderPage();
 		const rows = screen.getAllByTestId("habit-row");

@@ -134,6 +134,16 @@ describe("Habits API (Hono)", () => {
 	});
 
 	describe("POST /api/habits", () => {
+		it("creates a habit with a flag emoji", async () => {
+			h.habits.createHabit.mockResolvedValueOnce({ id: HABIT_ID });
+			const res = await send("POST", { title: "Japanese", emoji: "🇯🇵" });
+			expect(res.status).toBe(201);
+			expect(h.habits.createHabit.mock.calls[0][0]).toEqual({
+				title: "Japanese",
+				emoji: "🇯🇵",
+			});
+		});
+
 		it("creates a habit and passes the actor through", async () => {
 			h.habits.createHabit.mockResolvedValueOnce({
 				id: HABIT_ID,

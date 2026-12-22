@@ -197,6 +197,21 @@ describe("UpcomingClient: Habits on the calendar", () => {
 			expect(dayButton("December 7th, 2026").textContent).toBe("");
 		});
 
+		it("shows a flag emoji in the strip of a day it was checked in", async () => {
+			const japanese = createHabit({
+				id: "h9",
+				title: "Japanese",
+				emoji: "🇯🇵",
+				orderNum: 4,
+			});
+			stubApi({ checkIns: [{ habitId: "h9", date: "2026-12-05" }] });
+			renderUpcoming({ habits: [...HABITS, japanese] });
+
+			await waitFor(() =>
+				expect(dayButton("December 5th, 2026")).toHaveTextContent("🇯🇵"),
+			);
+		});
+
 		it("follows a new Habit order as soon as the Habits arrive in it", async () => {
 			stubApi({
 				checkIns: [
