@@ -27,7 +27,6 @@ interface GroupedPickerProps {
 	/** Single-select pickers close on pick; a multi-select stays open. */
 	closeOnSelect?: boolean;
 	ariaLabel: string;
-	/** What the trigger button shows. */
 	triggerLabel: string;
 	searchPlaceholder: string;
 	emptyText: string;
@@ -84,9 +83,7 @@ export function GroupedPicker({
 						{sections.map((section) => (
 							<CommandGroup
 								key={section.label}
-								heading={
-									section.label === "No Parent" ? undefined : section.label
-								}
+								heading={section.hideHeading ? undefined : section.label}
 							>
 								{section.options.map((option) => (
 									<CommandItem

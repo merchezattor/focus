@@ -11,7 +11,7 @@ import {
 } from "@focus/core/storage";
 import {
 	type Milestone,
-	type MilestoneLinks,
+	type MilestoneLinksUpdate,
 	milestoneLinksSchema,
 	milestoneSchema,
 } from "@focus/core/types";
@@ -20,26 +20,18 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { type AppEnv, requireAuth } from "../auth-context";
 
-// Links are the Milestone's whole set: the lists sent replace the saved ones,
-// and a list left out means none of that kind.
 const linksInputSchema = milestoneLinksSchema.partial();
 
-/** `links` is undefined when the body sent neither list. */
 function parseLinks(
 	body: unknown,
 ):
-	| { ok: true; links: MilestoneLinks | undefined }
+	| { ok: true; links: MilestoneLinksUpdate | undefined }
 	| { ok: false; details: unknown } {
 	const result = linksInputSchema.safeParse(body);
 	if (!result.success) return { ok: false, details: result.error.format() };
 	const { goalIds, projectIds } = result.data;
-	if (goalIds === undefined && projectIds === undefined) {
-		return { ok: true, links: undefined };
-	}
-	return {
-		ok: true,
-		links: { goalIds: goalIds ?? [], projectIds: projectIds ?? [] },
-	};
+	const sent = goalIds !== undefined || projectIds !== undefined;
+	return { ok: true, links: sent ? result.data : undefined };
 }
 
 function linkErrorResponse(c: Context, error: unknown) {
@@ -142,7 +134,10 @@ milestonesRouter.post("/", async (c) => {
 			updatedAt: new Date(),
 		};
 
-		const links = linksResult.links ?? { goalIds: [], projectIds: [] };
+		const links = {
+			goalIds: linksResult.links?.goalIds ?? [],
+			projectIds: linksResult.links?.projectIds ?? [],
+		};
 		await createMilestone(newMilestone, user.id, actorType, tokenName, links);
 		return c.json({ milestone: { ...newMilestone, ...links } }, 201);
 	} catch (error) {
@@ -179,18 +174,14 @@ milestonesRouter.put("/", async (c) => {
 			);
 		}
 
-		// No links argument at all when the body sent none, so the saved links
-		// are left alone.
-		await (linksResult.links
-			? updateMilestone(
-					id,
-					result.data,
-					user.id,
-					actorType,
-					tokenName,
-					linksResult.links,
-				)
-			: updateMilestone(id, result.data, user.id, actorType, tokenName));
+		await updateMilestone(
+			id,
+			result.data,
+			user.id,
+			actorType,
+			tokenName,
+			linksResult.links,
+		);
 		return c.json({ success: true });
 	} catch (error) {
 		const linkError = linkErrorResponse(c, error);

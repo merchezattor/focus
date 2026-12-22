@@ -2,7 +2,10 @@
 
 import { useMemo } from "react";
 import { GroupedPicker } from "@/components/features/projects/GroupedPicker";
-import { buildParentSections } from "@/components/features/projects/parentOptions";
+import {
+	buildParentSections,
+	decodeTarget,
+} from "@/components/features/projects/parentOptions";
 import type { Goal, Project } from "@/types";
 
 interface LinkedToPickerProps {
@@ -30,14 +33,17 @@ export function LinkedToPicker({
 		[goals, projects],
 	);
 
-	// Names come from the full lists, so the trigger names every selection.
 	const triggerLabel = useMemo(() => {
 		const names = value
 			.map((encoded) => {
-				const [type, ...rest] = encoded.split(":");
-				const id = rest.join(":");
-				if (type === "goal") return goals.find((g) => g.id === id)?.name;
-				return projects.find((p) => p.id === id)?.name;
+				const target = decodeTarget(encoded);
+				if (target?.type === "goal") {
+					return goals.find((g) => g.id === target.id)?.name;
+				}
+				if (target?.type === "project") {
+					return projects.find((p) => p.id === target.id)?.name;
+				}
+				return undefined;
 			})
 			.filter((name): name is string => Boolean(name));
 		return names.length > 0

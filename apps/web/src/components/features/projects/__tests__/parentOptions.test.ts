@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { createGoal, createProject } from "@/test/fixtures";
-import { buildParentSections } from "../parentOptions";
+import { buildParentSections, decodeTarget } from "../parentOptions";
+
+describe("decodeTarget", () => {
+	it("decodes a goal or project value into its type and id", () => {
+		expect(decodeTarget("goal:abc")).toEqual({ type: "goal", id: "abc" });
+		expect(decodeTarget("project:def")).toEqual({ type: "project", id: "def" });
+	});
+
+	it("keeps colons that are part of the id", () => {
+		expect(decodeTarget("project:a:b")).toEqual({ type: "project", id: "a:b" });
+	});
+
+	it("decodes none and anything unknown to null", () => {
+		expect(decodeTarget("none")).toBeNull();
+		expect(decodeTarget("")).toBeNull();
+		expect(decodeTarget("habit:abc")).toBeNull();
+		expect(decodeTarget("goal:")).toBeNull();
+	});
+});
 
 describe("buildParentSections", () => {
 	it("orders sections No Parent, Goals, Groups, then each status, and omits empty ones", () => {

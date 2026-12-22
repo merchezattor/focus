@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import type { Goal, Project } from "@/types";
 import { GroupedPicker } from "./GroupedPicker";
-import { buildParentSections } from "./parentOptions";
+import { buildParentSections, decodeTarget } from "./parentOptions";
 
 interface ParentPickerProps {
 	/** Encoded value: "none" | "goal:<uuid>" | "project:<uuid>" */
@@ -27,7 +27,13 @@ export function ParentPicker({
 	editingProjectId,
 }: ParentPickerProps) {
 	const sections = useMemo(
-		() => buildParentSections({ goals, projects, editingProjectId }),
+		() =>
+			buildParentSections({ goals, projects, editingProjectId }).map(
+				(section) =>
+					section.label === "No Parent"
+						? { ...section, hideHeading: true }
+						: section,
+			),
 		[goals, projects, editingProjectId],
 	);
 
@@ -35,10 +41,13 @@ export function ParentPicker({
 	// section (or is otherwise not offered) still displays.
 	const selectedLabel = useMemo(() => {
 		if (value === "none") return "No Parent";
-		const [type, ...rest] = value.split(":");
-		const id = rest.join(":");
-		if (type === "goal") return goals.find((g) => g.id === id)?.name;
-		if (type === "project") return projects.find((p) => p.id === id)?.name;
+		const target = decodeTarget(value);
+		if (target?.type === "goal") {
+			return goals.find((g) => g.id === target.id)?.name;
+		}
+		if (target?.type === "project") {
+			return projects.find((p) => p.id === target.id)?.name;
+		}
 		return undefined;
 	}, [value, goals, projects]);
 

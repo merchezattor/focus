@@ -11,12 +11,14 @@ export const milestoneSchema = z.object({
 
 export type Milestone = z.infer<typeof milestoneSchema>;
 
-/** The Goals and Projects (Groups included) a Milestone is linked to. */
 export const milestoneLinksSchema = z.object({
-	goalIds: z.array(z.string().uuid()).max(100),
-	projectIds: z.array(z.string().uuid()).max(100),
+	goalIds: z.array(z.string().uuid()),
+	projectIds: z.array(z.string().uuid()),
 });
 
 export type MilestoneLinks = z.infer<typeof milestoneLinksSchema>;
+
+/** A list left out leaves that kind of link unchanged; an empty list clears it. */
+export type MilestoneLinksUpdate = Partial<MilestoneLinks>;
 
 export type MilestoneWithLinks = Milestone & MilestoneLinks;

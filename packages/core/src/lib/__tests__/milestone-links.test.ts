@@ -102,6 +102,78 @@ describe("replaceMilestoneLinks", () => {
 		]);
 	});
 
+	it("replaces only the Goal links when only goalIds is given, keeping the Project links", async () => {
+		const queries = use([[{ id: MILESTONE }], [{ id: GOAL_A }]]);
+
+		await replaceMilestoneLinks(
+			h.db as never,
+			MILESTONE,
+			{ goalIds: [GOAL_A] },
+			USER,
+		);
+
+		expect(ops(queries)).toEqual([
+			"select milestones",
+			"select goals",
+			"delete milestone_links",
+			"insert milestone_links",
+		]);
+		const del = queries.find((q) => q.op === "delete");
+		expect(del?.where).toContain('"milestone_links"."goal_id" is not null');
+		expect(del?.where).not.toContain("project_id");
+		const rows = queries.at(-1)?.values as Array<Record<string, unknown>>;
+		expect(rows.map((r) => r.goalId)).toEqual([GOAL_A]);
+		expect(rows.map((r) => r.projectId)).toEqual([null]);
+	});
+
+	it("replaces only the Project links when only projectIds is given, keeping the Goal links", async () => {
+		const queries = use([[{ id: MILESTONE }], [{ id: PROJECT_A }]]);
+
+		await replaceMilestoneLinks(
+			h.db as never,
+			MILESTONE,
+			{ projectIds: [PROJECT_A] },
+			USER,
+		);
+
+		expect(ops(queries)).toEqual([
+			"select milestones",
+			"select projects",
+			"delete milestone_links",
+			"insert milestone_links",
+		]);
+		const del = queries.find((q) => q.op === "delete");
+		expect(del?.where).toContain('"milestone_links"."project_id" is not null');
+		expect(del?.where).not.toContain("goal_id");
+	});
+
+	it("leaves every link alone when neither list is given", async () => {
+		const queries = use();
+
+		await replaceMilestoneLinks(h.db as never, MILESTONE, {}, USER);
+
+		expect(queries).toEqual([]);
+	});
+
+	it("clears only the Goal links for an explicit empty goalIds", async () => {
+		const queries = use([[{ id: MILESTONE }]]);
+
+		await replaceMilestoneLinks(
+			h.db as never,
+			MILESTONE,
+			{ goalIds: [] },
+			USER,
+		);
+
+		expect(ops(queries)).toEqual([
+			"select milestones",
+			"delete milestone_links",
+		]);
+		const del = queries.find((q) => q.op === "delete");
+		expect(del?.where).toContain('"milestone_links"."goal_id" is not null');
+		expect(del?.where).not.toContain("project_id");
+	});
+
 	it("ignores a repeated id", async () => {
 		const queries = use([[{ id: MILESTONE }], [{ id: GOAL_A }]]);
 

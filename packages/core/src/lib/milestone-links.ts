@@ -1,10 +1,11 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { getDb } from "../db";
 import { goals, milestoneLinks, milestones, projects } from "../db/schema";
-import type { MilestoneLinks } from "../types";
+import type { MilestoneLinks, MilestoneLinksUpdate } from "../types";
 
 type Db = ReturnType<typeof getDb>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type DbOrTx = Db | Tx;
 
 export class MilestoneNotFoundError extends Error {
 	constructor() {
@@ -51,19 +52,23 @@ export async function readMilestoneLinks(
 }
 
 /**
- * Make `links` the Milestone's whole set of links. The foreign keys only prove
- * a row exists, so the Milestone, every Goal and every Project are looked up by
- * id AND owner first; one that is not the caller's fails with nothing written.
- * Run it inside the transaction of the Milestone write.
+ * Replace the Milestone's Goal links with `links.goalIds` and its Project links
+ * with `links.projectIds`. A list left out keeps that kind as it is; an empty
+ * list clears it. The foreign keys only prove a row exists, so the Milestone,
+ * every Goal and every Project are looked up by id AND owner first; one that is
+ * not the caller's fails with nothing written. Run it inside the transaction of
+ * the Milestone write.
  */
 export async function replaceMilestoneLinks(
-	tx: Db | Tx,
+	tx: DbOrTx,
 	milestoneId: string,
-	links: MilestoneLinks,
+	links: MilestoneLinksUpdate,
 	userId: string,
 ): Promise<void> {
-	const goalIds = [...new Set(links.goalIds)];
-	const projectIds = [...new Set(links.projectIds)];
+	if (links.goalIds === undefined && links.projectIds === undefined) return;
+
+	const goalIds = links.goalIds && [...new Set(links.goalIds)];
+	const projectIds = links.projectIds && [...new Set(links.projectIds)];
 
 	const owned = await tx
 		.select({ id: milestones.id })
@@ -72,7 +77,7 @@ export async function replaceMilestoneLinks(
 		.limit(1);
 	if (owned.length === 0) throw new MilestoneNotFoundError();
 
-	if (goalIds.length > 0) {
+	if (goalIds && goalIds.length > 0) {
 		const found = await tx
 			.select({ id: goals.id })
 			.from(goals)
@@ -81,7 +86,7 @@ export async function replaceMilestoneLinks(
 			throw new MilestoneLinkTargetNotFoundError();
 		}
 	}
-	if (projectIds.length > 0) {
+	if (projectIds && projectIds.length > 0) {
 		const found = await tx
 			.select({ id: projects.id })
 			.from(projects)
@@ -93,24 +98,29 @@ export async function replaceMilestoneLinks(
 		}
 	}
 
+	const replacedKinds = [
+		...(goalIds ? [isNotNull(milestoneLinks.goalId)] : []),
+		...(projectIds ? [isNotNull(milestoneLinks.projectId)] : []),
+	];
 	await tx
 		.delete(milestoneLinks)
 		.where(
 			and(
 				eq(milestoneLinks.milestoneId, milestoneId),
 				eq(milestoneLinks.userId, userId),
+				or(...replacedKinds),
 			),
 		);
 
 	const rows = [
-		...goalIds.map((goalId) => ({
+		...(goalIds ?? []).map((goalId) => ({
 			id: crypto.randomUUID(),
 			milestoneId,
 			goalId,
 			projectId: null,
 			userId,
 		})),
-		...projectIds.map((projectId) => ({
+		...(projectIds ?? []).map((projectId) => ({
 			id: crypto.randomUUID(),
 			milestoneId,
 			goalId: null,

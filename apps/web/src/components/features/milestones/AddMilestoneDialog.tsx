@@ -34,7 +34,6 @@ interface AddMilestoneDialogProps {
 	onOpenChange?: (open: boolean) => void;
 	trigger?: React.ReactNode;
 	milestoneToEdit?: MilestoneWithLinks | null;
-	/** What a Milestone can be linked to. */
 	goals?: Goal[];
 	projects?: Project[];
 }
@@ -106,7 +105,6 @@ export function AddMilestoneDialog({
 					title,
 					description: description || undefined,
 					targetDate: targetDate.toISOString(),
-					// Always both lists: they are the Milestone's whole set of links.
 					...decodeLinks(linkedTo),
 				}),
 			});

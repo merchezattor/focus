@@ -10,6 +10,16 @@ export interface ParentOption {
 export interface ParentSection {
 	label: string;
 	options: ParentOption[];
+	hideHeading?: boolean;
+}
+
+export function decodeTarget(
+	value: string,
+): { type: "goal" | "project"; id: string } | null {
+	const [type, ...rest] = value.split(":");
+	const id = rest.join(":");
+	if ((type === "goal" || type === "project") && id) return { type, id };
+	return null;
 }
 
 const STATUS_SECTIONS: Array<{ status: Project["status"]; label: string }> = [

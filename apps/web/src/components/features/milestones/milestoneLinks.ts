@@ -1,6 +1,6 @@
+import { decodeTarget } from "@/components/features/projects/parentOptions";
 import type { Goal, MilestoneLinks, Project } from "@/types";
 
-/** A linked Goal, Project or Group, ready to show as a chip. */
 export interface ResolvedLink {
 	/** Encoded value: "goal:<uuid>" | "project:<uuid>" */
 	value: string;
@@ -20,10 +20,9 @@ export function decodeLinks(values: string[]): MilestoneLinks {
 	const goalIds: string[] = [];
 	const projectIds: string[] = [];
 	for (const value of values) {
-		const [type, ...rest] = value.split(":");
-		const id = rest.join(":");
-		if (type === "goal") goalIds.push(id);
-		if (type === "project") projectIds.push(id);
+		const target = decodeTarget(value);
+		if (target?.type === "goal") goalIds.push(target.id);
+		if (target?.type === "project") projectIds.push(target.id);
 	}
 	return { goalIds, projectIds };
 }

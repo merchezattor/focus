@@ -141,6 +141,7 @@ describe("Milestones API (Hono)", () => {
 			"user-123",
 			"user",
 			"web",
+			undefined,
 		);
 	});
 
@@ -253,7 +254,47 @@ describe("Milestones API (Hono)", () => {
 		it("leaves the links alone when an update sends none", async () => {
 			h.storage.updateMilestone.mockResolvedValueOnce(undefined);
 			await put({ id: ID, title: "Renamed" });
-			expect(h.storage.updateMilestone.mock.calls[0]).toHaveLength(5);
+			expect(h.storage.updateMilestone.mock.calls[0][5]).toBeUndefined();
+		});
+
+		it("replaces only the Goal links when an update sends only goalIds", async () => {
+			h.storage.updateMilestone.mockResolvedValueOnce(undefined);
+			await put({ id: ID, goalIds: [GOAL] });
+			expect(h.storage.updateMilestone.mock.calls[0][5]).toEqual({
+				goalIds: [GOAL],
+			});
+		});
+
+		it("replaces only the Project links when an update sends only projectIds", async () => {
+			h.storage.updateMilestone.mockResolvedValueOnce(undefined);
+			await put({ id: ID, projectIds: [PROJECT] });
+			expect(h.storage.updateMilestone.mock.calls[0][5]).toEqual({
+				projectIds: [PROJECT],
+			});
+		});
+
+		it("clears one kind of link for an explicit empty list, keeping the other", async () => {
+			h.storage.updateMilestone.mockResolvedValueOnce(undefined);
+			await put({ id: ID, projectIds: [] });
+			expect(h.storage.updateMilestone.mock.calls[0][5]).toEqual({
+				projectIds: [],
+			});
+		});
+
+		it("creates a Milestone with no Project links when only goalIds is sent", async () => {
+			h.storage.createMilestone.mockResolvedValueOnce(undefined);
+			const res = await app.request(
+				"/api/milestones",
+				json({ title: "Japan", targetDate: date, goalIds: [GOAL] }),
+			);
+			expect(((await res.json()) as any).milestone).toMatchObject({
+				goalIds: [GOAL],
+				projectIds: [],
+			});
+			expect(h.storage.createMilestone.mock.calls[0][4]).toEqual({
+				goalIds: [GOAL],
+				projectIds: [],
+			});
 		});
 
 		it("answers 404 when a linked Goal or Project is not the user's", async () => {
