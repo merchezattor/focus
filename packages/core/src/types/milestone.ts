@@ -10,3 +10,13 @@ export const milestoneSchema = z.object({
 });
 
 export type Milestone = z.infer<typeof milestoneSchema>;
+
+/** The Goals and Projects (Groups included) a Milestone is linked to. */
+export const milestoneLinksSchema = z.object({
+	goalIds: z.array(z.string().uuid()).max(100),
+	projectIds: z.array(z.string().uuid()).max(100),
+});
+
+export type MilestoneLinks = z.infer<typeof milestoneLinksSchema>;
+
+export type MilestoneWithLinks = Milestone & MilestoneLinks;

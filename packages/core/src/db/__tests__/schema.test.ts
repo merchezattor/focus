@@ -8,6 +8,9 @@ import {
 	habitFreezePeriods,
 	habitStatusEnum,
 	habits,
+	milestoneLinks,
+	milestones,
+	projects,
 	user,
 } from "../schema";
 
@@ -127,5 +130,65 @@ describe("Check-in schema", () => {
 	it("adds check_in and undo_check_in to the activity log action types", () => {
 		expect(actionTypeEnum.enumValues).toContain("check_in");
 		expect(actionTypeEnum.enumValues).toContain("undo_check_in");
+	});
+});
+
+describe("Milestone link schema", () => {
+	const foreignTables = (table: Parameters<typeof getTableConfig>[0]) =>
+		getTableConfig(table).foreignKeys.map((fk) => fk.reference().foreignTable);
+
+	it("removes a Milestone's links when the Milestone is deleted", () => {
+		const found = foreignKeyTo(milestoneLinks, "milestone_id");
+		expect(found?.ref.foreignTable).toBe(milestones);
+		expect(found?.fk.onDelete).toBe("cascade");
+	});
+
+	it("removes only the links when a Goal is deleted", () => {
+		const found = foreignKeyTo(milestoneLinks, "goal_id");
+		expect(found?.ref.foreignTable).toBe(goals);
+		expect(found?.fk.onDelete).toBe("cascade");
+	});
+
+	it("removes only the links when a Project or Group is deleted", () => {
+		const found = foreignKeyTo(milestoneLinks, "project_id");
+		expect(found?.ref.foreignTable).toBe(projects);
+		expect(found?.fk.onDelete).toBe("cascade");
+	});
+
+	it("never deletes a Milestone, Goal or Project through a link", () => {
+		for (const table of [milestones, goals, projects]) {
+			expect(foreignTables(table)).not.toContain(milestoneLinks);
+		}
+	});
+
+	it("requires an owner on links, removed with the user", () => {
+		const column = getTableConfig(milestoneLinks).columns.find(
+			(c) => c.name === "user_id",
+		);
+		expect(column?.notNull).toBe(true);
+		const found = foreignKeyTo(milestoneLinks, "user_id");
+		expect(found?.ref.foreignTable).toBe(user);
+		expect(found?.fk.onDelete).toBe("cascade");
+	});
+
+	it("needs exactly one Goal or Project per link", () => {
+		const config = getTableConfig(milestoneLinks);
+		expect(
+			config.checks.find((c) => c.name === "milestone_links_one_target_check"),
+		).toBeDefined();
+		const cols = Object.fromEntries(config.columns.map((c) => [c.name, c]));
+		expect(cols.goal_id.notNull).toBe(false);
+		expect(cols.project_id.notNull).toBe(false);
+		expect(cols.milestone_id.notNull).toBe(true);
+	});
+
+	it("lets one Goal or Project link to many Milestones: uniqueness is per Milestone", () => {
+		const unique = getTableConfig(milestoneLinks)
+			.indexes.filter((i) => i.config.unique)
+			.map((i) =>
+				i.config.columns.map((c) => (c as { name: string }).name).join(","),
+			)
+			.sort();
+		expect(unique).toEqual(["milestone_id,goal_id", "milestone_id,project_id"]);
 	});
 });

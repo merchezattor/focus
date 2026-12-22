@@ -11,10 +11,10 @@ import { CalendarDays, Milestone as MilestoneIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { isAddMilestoneOpenAtom, milestoneToEditAtom } from "@/lib/atoms";
-import type { Milestone } from "@/types";
+import type { MilestoneWithLinks } from "@/types";
 
 interface UpcomingMilestonesCardProps {
-	milestones: Milestone[];
+	milestones: MilestoneWithLinks[];
 }
 
 const MAX_VISIBLE_MILESTONES = 3;
@@ -40,7 +40,7 @@ function getBadgeClasses(daysLeft: number) {
 	};
 }
 
-function getUpcomingMilestones(milestones: Milestone[]) {
+function getUpcomingMilestones(milestones: MilestoneWithLinks[]) {
 	const today = startOfDay(new Date());
 
 	return milestones

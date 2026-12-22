@@ -2,7 +2,7 @@ import type {
 	Goal,
 	Habit,
 	HabitStreak,
-	Milestone,
+	MilestoneWithLinks,
 	Project,
 	Task,
 } from "@/types";
@@ -116,17 +116,21 @@ export function createHabitStreak(
 	};
 }
 
-export function createMilestone(overrides?: Partial<Milestone>): Milestone {
+export function createMilestone(
+	overrides?: Partial<MilestoneWithLinks>,
+): MilestoneWithLinks {
 	const now = new Date();
 	const id = `550e8400-e29b-41d4-a716-${String(milestoneIdCounter++).padStart(
 		12,
 		"0",
 	)}`;
 
-	const defaults: Milestone = {
+	const defaults: MilestoneWithLinks = {
 		id,
 		title: "Test Milestone",
 		description: undefined,
+		goalIds: [],
+		projectIds: [],
 		targetDate: new Date("2026-01-15T00:00:00.000Z"),
 		createdAt: now,
 		updatedAt: now,

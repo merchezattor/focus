@@ -32,3 +32,13 @@ The create-task dropdown (`TaskProjectSelectItems`) already groups by status, bu
 - Reuse `TaskProjectSelectItems`: it hides groups.
 - Hide non-working projects or groups: they are valid Parents.
 - Server-side cycle check: out of scope for this change.
+
+## Amendment 2026-12-22
+
+Decision 8 limits this to the Parent field. The Milestone "Linked to" field (ADR 0008) now reuses the same grouped, searchable list, through the shared `GroupedPicker` and `buildParentSections`:
+
+- It is a multi-select: picking an option toggles it and the list stays open.
+- It leaves out the "No Parent" section: no links is an empty selection.
+- It hides no project, because a Milestone link cannot form a cycle.
+
+The Parent field itself is unchanged: sections, order, search, Descendant hiding and the `none` / `goal:<uuid>` / `project:<uuid>` encoding.

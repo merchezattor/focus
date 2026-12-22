@@ -25,6 +25,9 @@ const h = vi.hoisted(() => {
 			updateMilestone: vi.fn(),
 			deleteMilestone: vi.fn(),
 		},
+		links: {
+			readMilestoneLinks: vi.fn(),
+		},
 	};
 });
 
@@ -39,6 +42,16 @@ vi.mock("../../auth-context", () => ({
 
 vi.mock("@focus/core/storage", () => h.storage);
 
+// Keep the real error classes; replace only the read.
+vi.mock("@focus/core/milestone-links", async () => {
+	const actual = await vi.importActual<
+		typeof import("@focus/core/milestone-links")
+	>("@focus/core/milestone-links");
+	return { ...actual, ...h.links };
+});
+
+const { MilestoneLinkTargetNotFoundError, MilestoneNotFoundError } =
+	await import("@focus/core/milestone-links");
 const { milestonesRouter } = await import("../milestones");
 const app = new Hono().route("/api/milestones", milestonesRouter);
 
@@ -52,9 +65,10 @@ describe("Milestones API (Hono)", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		h.state.auth = h.defaultAuth;
+		h.links.readMilestoneLinks.mockResolvedValue({});
 	});
 
-	it("returns milestones for authenticated users", async () => {
+	it("returns milestones for authenticated users, with no links when they have none", async () => {
 		h.storage.readMilestones.mockResolvedValueOnce([
 			{ id: "milestone-1", title: "Promotion" },
 		]);
@@ -62,8 +76,37 @@ describe("Milestones API (Hono)", () => {
 		expect(res.status).toBe(200);
 		expect(h.storage.readMilestones).toHaveBeenCalledWith("user-123");
 		expect((await res.json()) as any).toEqual({
-			milestones: [{ id: "milestone-1", title: "Promotion" }],
+			milestones: [
+				{ id: "milestone-1", title: "Promotion", goalIds: [], projectIds: [] },
+			],
 		});
+	});
+
+	it("returns each Milestone with its linked Goal and Project ids", async () => {
+		h.storage.readMilestones.mockResolvedValueOnce([
+			{ id: "milestone-1", title: "Japan" },
+			{ id: "milestone-2", title: "Promotion" },
+		]);
+		h.links.readMilestoneLinks.mockResolvedValueOnce({
+			"milestone-1": { goalIds: ["g1"], projectIds: ["p1", "p2"] },
+		});
+		const res = await app.request("/api/milestones");
+		const data = (await res.json()) as any;
+		expect(data.milestones).toEqual([
+			{
+				id: "milestone-1",
+				title: "Japan",
+				goalIds: ["g1"],
+				projectIds: ["p1", "p2"],
+			},
+			{ id: "milestone-2", title: "Promotion", goalIds: [], projectIds: [] },
+		]);
+	});
+
+	it("passes the signed-in user to every link read", async () => {
+		h.storage.readMilestones.mockResolvedValueOnce([]);
+		await app.request("/api/milestones");
+		expect(h.links.readMilestoneLinks).toHaveBeenCalledWith("user-123");
 	});
 
 	it("creates milestones", async () => {
@@ -114,5 +157,128 @@ describe("Milestones API (Hono)", () => {
 			"user",
 			"web",
 		);
+	});
+
+	describe("links", () => {
+		const GOAL = "660e8400-e29b-41d4-a716-446655440001";
+		const PROJECT = "660e8400-e29b-41d4-a716-446655440002";
+		const ID = "550e8400-e29b-41d4-a716-446655440000";
+		const date = "2026-09-01T00:00:00.000Z";
+		const put = (body: unknown) =>
+			app.request("/api/milestones", { ...json(body), method: "PUT" });
+
+		it("creates a Milestone with its linked Goals and Projects", async () => {
+			h.storage.createMilestone.mockResolvedValueOnce(undefined);
+			const res = await app.request(
+				"/api/milestones",
+				json({
+					title: "Move to Japan",
+					targetDate: date,
+					goalIds: [GOAL],
+					projectIds: [PROJECT],
+				}),
+			);
+			expect(res.status).toBe(201);
+			const data = (await res.json()) as any;
+			expect(data.milestone).toMatchObject({
+				goalIds: [GOAL],
+				projectIds: [PROJECT],
+			});
+			expect(h.storage.createMilestone).toHaveBeenCalledWith(
+				expect.objectContaining({ title: "Move to Japan" }),
+				"user-123",
+				"user",
+				"web",
+				{ goalIds: [GOAL], projectIds: [PROJECT] },
+			);
+		});
+
+		it("creates a Milestone with no links when none are sent", async () => {
+			h.storage.createMilestone.mockResolvedValueOnce(undefined);
+			const res = await app.request(
+				"/api/milestones",
+				json({ title: "Promotion", targetDate: date }),
+			);
+			expect(res.status).toBe(201);
+			expect(h.storage.createMilestone.mock.calls[0][4]).toEqual({
+				goalIds: [],
+				projectIds: [],
+			});
+		});
+
+		it("does not store the links as Milestone fields", async () => {
+			h.storage.createMilestone.mockResolvedValueOnce(undefined);
+			await app.request(
+				"/api/milestones",
+				json({ title: "Japan", targetDate: date, goalIds: [GOAL] }),
+			);
+			expect(h.storage.createMilestone.mock.calls[0][0]).not.toHaveProperty(
+				"goalIds",
+			);
+		});
+
+		it("rejects a link id that is not a uuid", async () => {
+			const res = await app.request(
+				"/api/milestones",
+				json({ title: "Japan", targetDate: date, goalIds: ["nope"] }),
+			);
+			expect(res.status).toBe(400);
+			expect(h.storage.createMilestone).not.toHaveBeenCalled();
+		});
+
+		it("replaces a Milestone's links on update, and an empty list unlinks all", async () => {
+			h.storage.updateMilestone.mockResolvedValue(undefined);
+
+			await put({ id: ID, goalIds: [GOAL], projectIds: [PROJECT] });
+			expect(h.storage.updateMilestone).toHaveBeenLastCalledWith(
+				ID,
+				expect.any(Object),
+				"user-123",
+				"user",
+				"web",
+				{ goalIds: [GOAL], projectIds: [PROJECT] },
+			);
+
+			await put({ id: ID, goalIds: [], projectIds: [] });
+			expect(h.storage.updateMilestone).toHaveBeenLastCalledWith(
+				ID,
+				expect.any(Object),
+				"user-123",
+				"user",
+				"web",
+				{ goalIds: [], projectIds: [] },
+			);
+		});
+
+		it("leaves the links alone when an update sends none", async () => {
+			h.storage.updateMilestone.mockResolvedValueOnce(undefined);
+			await put({ id: ID, title: "Renamed" });
+			expect(h.storage.updateMilestone.mock.calls[0]).toHaveLength(5);
+		});
+
+		it("answers 404 when a linked Goal or Project is not the user's", async () => {
+			h.storage.createMilestone.mockRejectedValueOnce(
+				new MilestoneLinkTargetNotFoundError(),
+			);
+			const created = await app.request(
+				"/api/milestones",
+				json({ title: "Japan", targetDate: date, goalIds: [GOAL] }),
+			);
+			expect(created.status).toBe(404);
+
+			h.storage.updateMilestone.mockRejectedValueOnce(
+				new MilestoneLinkTargetNotFoundError(),
+			);
+			const updated = await put({ id: ID, projectIds: [PROJECT] });
+			expect(updated.status).toBe(404);
+		});
+
+		it("answers 404 when linking a Milestone that is not the user's", async () => {
+			h.storage.updateMilestone.mockRejectedValueOnce(
+				new MilestoneNotFoundError(),
+			);
+			const res = await put({ id: ID, goalIds: [GOAL] });
+			expect(res.status).toBe(404);
+		});
 	});
 });

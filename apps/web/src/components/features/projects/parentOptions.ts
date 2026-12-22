@@ -55,10 +55,13 @@ export function buildParentSections({
 	goals,
 	projects: allProjects,
 	editingProjectId,
+	includeNoParent = true,
 }: {
 	goals: Goal[];
 	projects: Project[];
 	editingProjectId?: string;
+	/** The Milestone "Linked to" picker reuses these sections without "No Parent". */
+	includeNoParent?: boolean;
 }): ParentSection[] {
 	const excluded = editingProjectId
 		? collectSelfAndDescendantIds(allProjects, editingProjectId)
@@ -66,7 +69,14 @@ export function buildParentSections({
 	const projects = allProjects.filter((p) => !excluded.has(p.id));
 
 	const sections: ParentSection[] = [
-		{ label: "No Parent", options: [{ value: "none", label: "No Parent" }] },
+		...(includeNoParent
+			? [
+					{
+						label: "No Parent",
+						options: [{ value: "none", label: "No Parent" }],
+					},
+				]
+			: []),
 		{
 			label: "Goals",
 			options: [...goals].sort(byName).map((goal) => ({

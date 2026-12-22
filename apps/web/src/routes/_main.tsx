@@ -64,8 +64,8 @@ function MainLayout() {
 			<GlobalEditProjectDialog goals={goals} projects={allProjects} />
 			<GlobalAddGoalDialog />
 			<GlobalEditGoalDialog />
-			<GlobalAddMilestoneDialog />
-			<GlobalEditMilestoneDialog />
+			<GlobalAddMilestoneDialog goals={goals} projects={allProjects} />
+			<GlobalEditMilestoneDialog goals={goals} projects={allProjects} />
 			<AddTaskFab />
 			<SidebarInset>
 				<Outlet />

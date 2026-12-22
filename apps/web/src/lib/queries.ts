@@ -5,7 +5,7 @@ import type {
 	Habit,
 	HabitCheckIn,
 	HabitStreak,
-	Milestone,
+	MilestoneWithLinks,
 	Project,
 	Task,
 } from "@/types";
@@ -89,7 +89,7 @@ export const milestonesQuery = () =>
 	queryOptions({
 		queryKey: ["milestones"],
 		queryFn: () =>
-			apiGet<{ milestones: Milestone[] }>("/api/milestones").then(
+			apiGet<{ milestones: MilestoneWithLinks[] }>("/api/milestones").then(
 				(d) => d.milestones,
 			),
 	});

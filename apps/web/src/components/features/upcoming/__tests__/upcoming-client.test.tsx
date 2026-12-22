@@ -23,7 +23,7 @@ import {
 	resetCounters,
 } from "@/test/fixtures";
 import { fireEvent, render, screen, waitFor, within } from "@/test/test-utils";
-import type { Habit, HabitCheckIn, Milestone, Task } from "@/types";
+import type { Habit, HabitCheckIn, MilestoneWithLinks, Task } from "@/types";
 import { UpcomingClient } from "../upcoming-client";
 
 const MEDITATE = createHabit({
@@ -126,7 +126,7 @@ function stubApi(
 type UpcomingProps = {
 	habits?: Habit[];
 	tasks?: Task[];
-	milestones?: Milestone[];
+	milestones?: MilestoneWithLinks[];
 };
 
 function upcomingElement(queryClient: QueryClient, props: UpcomingProps) {

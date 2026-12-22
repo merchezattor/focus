@@ -35,6 +35,26 @@ describe("buildParentSections", () => {
 		]);
 	});
 
+	it("leaves out No Parent when asked, keeping the other sections and their order", () => {
+		const sections = buildParentSections({
+			includeNoParent: false,
+			goals: [createGoal({ id: "g1", name: "Goal" })],
+			projects: [
+				createProject({ id: "w", name: "Working one", status: "working" }),
+				createProject({ id: "grp", name: "A group", kind: "group" }),
+			],
+		});
+
+		expect(sections.map((s) => s.label)).toEqual([
+			"Goals",
+			"Groups",
+			"Working projects",
+		]);
+		expect(
+			sections.flatMap((s) => s.options.map((o) => o.value)),
+		).not.toContain("none");
+	});
+
 	it("sorts each section by name and puts every group in Groups whatever its status", () => {
 		const sections = buildParentSections({
 			goals: [

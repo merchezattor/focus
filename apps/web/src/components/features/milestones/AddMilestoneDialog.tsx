@@ -25,20 +25,31 @@ import {
 } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import type { Milestone } from "@/types";
+import type { Goal, MilestoneWithLinks, Project } from "@/types";
+import { LinkedToPicker } from "./LinkedToPicker";
+import { decodeLinks, encodeLinks } from "./milestoneLinks";
 
 interface AddMilestoneDialogProps {
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 	trigger?: React.ReactNode;
-	milestoneToEdit?: Milestone | null;
+	milestoneToEdit?: MilestoneWithLinks | null;
+	/** What a Milestone can be linked to. */
+	goals?: Goal[];
+	projects?: Project[];
 }
+
+// Stable defaults so the picker's memos don't recompute on every render.
+const NO_GOALS: Goal[] = [];
+const NO_PROJECTS: Project[] = [];
 
 export function AddMilestoneDialog({
 	open: controlledOpen,
 	onOpenChange,
 	trigger,
 	milestoneToEdit,
+	goals = NO_GOALS,
+	projects = NO_PROJECTS,
 }: AddMilestoneDialogProps) {
 	const router = useRouter();
 	const [internalOpen, setInternalOpen] = useState(false);
@@ -49,6 +60,7 @@ export function AddMilestoneDialog({
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
 	const [targetDate, setTargetDate] = useState<Date | undefined>(undefined);
+	const [linkedTo, setLinkedTo] = useState<string[]>([]);
 	const [isLoading, setIsLoading] = useState(false);
 
 	useEffect(() => {
@@ -58,18 +70,21 @@ export function AddMilestoneDialog({
 			setTitle(milestoneToEdit.title);
 			setDescription(milestoneToEdit.description || "");
 			setTargetDate(new Date(milestoneToEdit.targetDate));
+			setLinkedTo(encodeLinks(milestoneToEdit));
 			return;
 		}
 
 		setTitle("");
 		setDescription("");
 		setTargetDate(undefined);
+		setLinkedTo([]);
 	}, [milestoneToEdit, open]);
 
 	const resetForm = () => {
 		setTitle("");
 		setDescription("");
 		setTargetDate(undefined);
+		setLinkedTo([]);
 	};
 
 	const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -91,6 +106,8 @@ export function AddMilestoneDialog({
 					title,
 					description: description || undefined,
 					targetDate: targetDate.toISOString(),
+					// Always both lists: they are the Milestone's whole set of links.
+					...decodeLinks(linkedTo),
 				}),
 			});
 
@@ -186,6 +203,16 @@ export function AddMilestoneDialog({
 								/>
 							</PopoverContent>
 						</Popover>
+					</div>
+
+					<div className="space-y-2">
+						<label className="text-sm font-medium">Linked to</label>
+						<LinkedToPicker
+							value={linkedTo}
+							onValueChange={setLinkedTo}
+							goals={goals}
+							projects={projects}
+						/>
 					</div>
 
 					<div className="flex justify-end gap-2">

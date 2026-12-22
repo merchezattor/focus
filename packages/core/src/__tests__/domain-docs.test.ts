@@ -42,6 +42,52 @@ describe("GLOSSARY.md (habits)", () => {
 	});
 });
 
+describe("GLOSSARY.md (milestones)", () => {
+	const glossary = read("GLOSSARY.md");
+
+	it.each(["Milestone", "Milestone link"])("defines %s", (term) => {
+		expect(glossary).toContain(`**${term}**\n`);
+	});
+
+	it("defines a Milestone as a dated moment with a title, an optional description and a date", () => {
+		expect(glossary).toMatch(
+			/\*\*Milestone\*\*\nA dated moment you work toward[^\n]*title[^\n]*optional description[^\n]*date/,
+		);
+	});
+
+	it("defines a Milestone link as many-to-many and separate from Parent", () => {
+		expect(glossary).toMatch(
+			/\*\*Milestone link\*\*\nA connection from a Milestone to a Goal or Project[^\n]*many-to-many[^\n]*separate from Parent/,
+		);
+	});
+});
+
+describe("ADR 0008", () => {
+	const adr = read("docs/adr/0008-milestone-links-are-their-own-record.md");
+
+	it("has Context, Decision and Alternatives rejected", () => {
+		expect(adr).toMatch(/^## Context$/m);
+		expect(adr).toMatch(/^## Decision$/m);
+		expect(adr).toMatch(/^## Alternatives rejected$/m);
+	});
+
+	it("records a table of its own, cascade-only deletes and MCP left alone", () => {
+		expect(adr).toContain("`milestone_links`");
+		expect(adr).toMatch(/Parent/);
+		expect(adr).toMatch(/cascade/i);
+		expect(adr).toMatch(/MCP/);
+	});
+});
+
+describe("ADR 0001 (amended for Milestone links)", () => {
+	it("records that Linked to reuses the grouped list without No Parent", () => {
+		const adr = read("docs/adr/0001-parent-picker-grouped-searchable.md");
+		expect(adr).toMatch(/^## Amendment 2026-12-22/m);
+		expect(adr).toContain("Linked to");
+		expect(adr).toContain("No Parent");
+	});
+});
+
 describe("ADR 0006", () => {
 	const adr = read(
 		"docs/adr/0006-habit-freeze-periods-are-their-own-record.md",

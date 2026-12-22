@@ -5,18 +5,25 @@ import { isBefore, startOfDay } from "date-fns";
 import { useSetAtom } from "jotai";
 import { Button } from "@/components/ui/button";
 import { isAddMilestoneOpenAtom } from "@/lib/atoms";
-import type { Milestone } from "@/types";
+import type { Goal, MilestoneWithLinks, Project } from "@/types";
 import { MilestoneItem } from "./MilestoneItem";
 
 interface MilestoneListProps {
-	milestones: Milestone[];
+	milestones: MilestoneWithLinks[];
+	/** To name each Milestone's linked Goals and Projects. */
+	goals: Goal[];
+	projects: Project[];
 }
 
 function getUpcomingCutoff() {
 	return startOfDay(new Date());
 }
 
-export function MilestoneList({ milestones }: MilestoneListProps) {
+export function MilestoneList({
+	milestones,
+	goals,
+	projects,
+}: MilestoneListProps) {
 	const setAddMilestoneOpen = useSetAtom(isAddMilestoneOpenAtom);
 	const upcomingCutoff = getUpcomingCutoff();
 
@@ -57,7 +64,7 @@ export function MilestoneList({ milestones }: MilestoneListProps) {
 		);
 	}
 
-	const renderSection = (title: string, items: Milestone[]) => {
+	const renderSection = (title: string, items: MilestoneWithLinks[]) => {
 		if (items.length === 0) return null;
 
 		return (
@@ -70,7 +77,12 @@ export function MilestoneList({ milestones }: MilestoneListProps) {
 				</h2>
 				<div className="space-y-2">
 					{items.map((milestone) => (
-						<MilestoneItem key={milestone.id} milestone={milestone} />
+						<MilestoneItem
+							key={milestone.id}
+							milestone={milestone}
+							goals={goals}
+							projects={projects}
+						/>
 					))}
 				</div>
 			</section>

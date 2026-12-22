@@ -23,7 +23,7 @@ import type {
 	Goal,
 	Habit,
 	HabitStreak,
-	Milestone,
+	MilestoneWithLinks,
 	Project,
 	Task,
 } from "@/types";
@@ -32,7 +32,7 @@ interface DashboardClientProps {
 	initialTasks: Task[];
 	initialProjects: Project[];
 	initialProjectStats: ProjectStat[];
-	initialMilestones: Milestone[];
+	initialMilestones: MilestoneWithLinks[];
 	/** Today only: Working Habits are checked in from the Habits group. */
 	habits?: Habit[];
 	habitStreaks?: Record<string, HabitStreak>;

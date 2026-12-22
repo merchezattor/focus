@@ -305,6 +305,47 @@ export const milestones = pgTable(
 	],
 );
 
+// A Milestone link: one Milestone to one Goal or one Project (Groups are
+// Projects). Its own record, separate from Parent. Deleting any of the three
+// sides removes only the link rows. Uniqueness is per Milestone, so a Goal or
+// Project can link to many Milestones. See ADR 0008.
+export const milestoneLinks = pgTable(
+	"milestone_links",
+	{
+		id: text("id").primaryKey(),
+		milestoneId: text("milestone_id")
+			.notNull()
+			.references(() => milestones.id, { onDelete: "cascade" }),
+		goalId: text("goal_id").references(() => goals.id, {
+			onDelete: "cascade",
+		}),
+		projectId: text("project_id").references(() => projects.id, {
+			onDelete: "cascade",
+		}),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(table) => [
+		uniqueIndex("milestone_links_milestone_id_goal_id_idx").on(
+			table.milestoneId,
+			table.goalId,
+		),
+		uniqueIndex("milestone_links_milestone_id_project_id_idx").on(
+			table.milestoneId,
+			table.projectId,
+		),
+		index("milestone_links_user_id_idx").on(table.userId),
+		index("milestone_links_goal_id_idx").on(table.goalId),
+		index("milestone_links_project_id_idx").on(table.projectId),
+		check(
+			"milestone_links_one_target_check",
+			sql`(${table.goalId} is null) <> (${table.projectId} is null)`,
+		),
+	],
+);
+
 export const apiTokens = pgTable("api_tokens", {
 	id: text("id").primaryKey(),
 	token: text("token").notNull().unique(),

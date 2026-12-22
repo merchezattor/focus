@@ -75,4 +75,32 @@ describe("migrations", () => {
 			'ALTER TYPE "public"."action_type" ADD VALUE \'undo_check_in\'',
 		);
 	});
+
+	it("ship the Milestone link table, its one-target check, and cascades on its Milestone, Goal and Project", () => {
+		const sql = readdirSync(drizzleDir)
+			.filter((f) => f.endsWith(".sql"))
+			.map((f) => readFileSync(join(drizzleDir, f), "utf8"))
+			.join("\n");
+		expect(sql).toContain('CREATE TABLE "milestone_links"');
+		expect(sql).toContain(
+			'CONSTRAINT "milestone_links_one_target_check" CHECK (("milestone_links"."goal_id" is null) <> ("milestone_links"."project_id" is null))',
+		);
+		for (const [column, table] of [
+			["milestone_id", "milestones"],
+			["goal_id", "goals"],
+			["project_id", "projects"],
+		]) {
+			expect(sql).toMatch(
+				new RegExp(
+					`"milestone_links_${column}_${table}_id_fk" FOREIGN KEY \\("${column}"\\) REFERENCES "public"\\."${table}"\\("id"\\) ON DELETE cascade`,
+				),
+			);
+		}
+		expect(sql).toContain(
+			'CREATE UNIQUE INDEX "milestone_links_milestone_id_goal_id_idx" ON "milestone_links" USING btree ("milestone_id","goal_id")',
+		);
+		expect(sql).toContain(
+			'CREATE UNIQUE INDEX "milestone_links_milestone_id_project_id_idx" ON "milestone_links" USING btree ("milestone_id","project_id")',
+		);
+	});
 });
