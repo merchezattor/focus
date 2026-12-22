@@ -1,8 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 // Tests of .github/workflows/automerge.yml. The gate is a shell script, so these tests do not
 // re-implement it: they cut the workflow's own env, HOLD_PATHS and shell functions out of the
@@ -92,6 +99,42 @@ const pages = (...p: unknown[][]) => p.map((x) => JSON.stringify(x)).join("\n");
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
 
+/** A HOLD_PATHS whose second line is not a regular expression. */
+const BAD_HOLD_PATHS = "^AGENTS\\.md$\n(unclosed\n";
+
+/**
+ * What this machine's grep says about BAD_HOLD_PATHS, read as the workflow reads it: a pattern
+ * file made by a process substitution. The number of the descriptor in the message varies.
+ */
+function grepError(): string {
+	const r = spawnSync(
+		"bash",
+		["-c", 'grep -E -f <(printf "%s" "$1") </dev/null', "bash", BAD_HOLD_PATHS],
+		{ encoding: "utf8" },
+	);
+	expect(r.status, "grep rejects the pattern").toBe(2);
+	expect(r.stderr).toMatch(/^grep: .*:2: /);
+	return r.stderr.trim().replace(/\/dev\/fd\/\d+/g, "/dev/fd/N");
+}
+const sameFd = (text: string) => text.replace(/\/dev\/fd\/\d+/g, "/dev/fd/N");
+
+/** A workflow run on the head commit, as the workflow runs API returns it. */
+const run = (
+	id: number,
+	status: string,
+	conclusion: string | null,
+	name = "CI",
+	runNumber = id,
+) => ({
+	id,
+	name,
+	status,
+	conclusion,
+	run_number: runNumber,
+	head_sha: HEAD,
+	event: "pull_request",
+});
+
 describe("automerge.yml triggers and wiring", () => {
 	const ciName = read(".github/workflows/ci.yml").match(/^name: (.+)$/m)?.[1];
 	const reviewName = read(".github/workflows/claude-code-review.yml").match(
@@ -164,9 +207,10 @@ describe("automerge.yml triggers and wiring", () => {
 		expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
 	});
 
-	it("keeps no advisory-jobs list", () => {
-		// The bot is still called advisory; the list of advisory CI jobs is what focus has not got.
-		expect(workflow).not.toMatch(/advisory-jobs|\$advisory|advisory CI jobs/);
+	it("never calls the review bot advisory, which ADR 0007 rejects, and keeps no list of advisory jobs", () => {
+		// The bot's review counts on the head commit and a failed run is ignored; that is not advice.
+		expect(workflow).not.toMatch(/advisory/i);
+		expect(read("AGENTS.md")).not.toMatch(/advisory/i);
 	});
 
 	it("holds with a Not merged notice", () => {
@@ -268,6 +312,21 @@ describe("HOLD_PATHS, run by held_files as the job runs it", () => {
 				env: { PATH: process.env.PATH, HOLD_PATHS: "^AGENTS\\.md$\n\n  \n" },
 			},
 		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toBe("");
+	});
+
+	it("fails, rather than reads as no gate files, on a HOLD_PATHS pattern that is not a regex", () => {
+		const r = sh(["held_files"], "held_files", "README.md\n", {
+			HOLD_PATHS: BAD_HOLD_PATHS,
+		});
+		expect(r.status).toBe(2);
+		expect(r.stdout).toBe("");
+		expect(sameFd(r.stderr)).toContain(grepError());
+	});
+
+	it("reads grep's exit 1, no path matched, as no gate files", () => {
+		const r = sh(["held_files"], "held_files", "README.md\n");
 		expect(r.status, r.stderr).toBe(0);
 		expect(r.stdout).toBe("");
 	});
@@ -627,23 +686,18 @@ describe("review_hold", () => {
 });
 
 describe("CI runs", () => {
-	const run = (
-		id: number,
-		status: string,
-		conclusion: string | null,
-		name = "CI",
-	) => ({
-		id,
-		name,
-		status,
-		conclusion,
-		head_sha: HEAD,
-		event: "pull_request",
-	});
 	const runsHold = (runs: unknown[]) =>
 		out(sh(["ci_runs_hold"], `ci_runs_hold ${HEAD}`, JSON.stringify(runs)));
-	const ids = (runs: unknown[]) =>
-		out(sh(["ci_run_ids"], "ci_run_ids", JSON.stringify(runs)));
+	const newestId = (runs: unknown[]) =>
+		out(sh(["ci_run_id"], "ci_run_id", JSON.stringify(runs)));
+	const supersededIds = (runs: unknown[]) =>
+		out(
+			sh(
+				["superseded_ci_run_ids"],
+				"superseded_ci_run_ids",
+				JSON.stringify(runs),
+			),
+		);
 	const jobs = (...j: [string, string][]) =>
 		JSON.stringify(j.map(([name, conclusion]) => ({ name, conclusion })));
 	const okHold = (input: string) =>
@@ -669,9 +723,25 @@ describe("CI runs", () => {
 		);
 	});
 
-	it("holds while one of two CI runs is unfinished", () => {
+	it("holds while the newest of two CI runs is unfinished", () => {
 		expect(
 			runsHold([run(1, "completed", "success"), run(2, "in_progress", null)]),
+		).toBe(`a CI run on ${HEAD} is unfinished`);
+	});
+
+	it("judges the newest CI run by run_number, not its place in the list or its id", () => {
+		// The older run is last in the list and has the higher id: only run_number says which is newer.
+		expect(
+			runsHold([
+				run(10, "completed", "success", "CI", 6),
+				run(20, "in_progress", null, "CI", 5),
+			]),
+		).toBe("");
+		expect(
+			runsHold([
+				run(10, "in_progress", null, "CI", 6),
+				run(20, "completed", "cancelled", "CI", 5),
+			]),
 		).toBe(`a CI run on ${HEAD} is unfinished`);
 	});
 
@@ -680,14 +750,34 @@ describe("CI runs", () => {
 		expect(runsHold([run(1, "completed", "success")])).toBe("");
 	});
 
-	it("lists the ids of the CI runs only", () => {
+	it("names only the newest CI run, by run_number whatever the order of the list", () => {
 		expect(
-			ids([
-				run(1, "completed", "success"),
-				run(2, "completed", "success", "Claude Code Review"),
-				run(3, "completed", "failure"),
+			newestId([
+				run(30, "completed", "cancelled", "CI", 4),
+				run(10, "completed", "success", "CI", 6),
+				run(20, "completed", "success", "Claude Code Review", 9),
+				run(40, "completed", "failure", "CI", 5),
+			]),
+		).toBe("10");
+	});
+
+	it("names no CI run when only another workflow has run", () => {
+		expect(
+			newestId([run(1, "completed", "success", "Claude Code Review")]),
+		).toBe("");
+	});
+
+	it("lists the CI runs older than the newest, and no other workflow's", () => {
+		expect(
+			supersededIds([
+				run(30, "completed", "cancelled", "CI", 4),
+				run(10, "completed", "success", "CI", 6),
+				run(20, "completed", "success", "Claude Code Review", 9),
+				run(40, "completed", "failure", "CI", 5),
 			]).split("\n"),
-		).toEqual(["1", "3"]);
+		).toEqual(["30", "40"]);
+		expect(supersededIds([run(10, "completed", "success")])).toBe("");
+		expect(supersededIds([])).toBe("");
 	});
 
 	it("passes when the ci-ok job succeeded", () => {
@@ -871,7 +961,8 @@ describe("the gate's order and merge", () => {
 			"held_files",
 			"review_hold",
 			"ci_runs_hold",
-			"ci_run_ids",
+			"ci_run_id",
+			"superseded_ci_run_ids",
 			"ci_ok_hold",
 			"bot_run_hold",
 			"bot_run_ids",
@@ -881,6 +972,8 @@ describe("the gate's order and merge", () => {
 			expect(gateBody, `gate() calls ${name}`).toContain(name);
 		}
 		expect(script).toContain('hold "$pr" "failed checks: ');
+		expect(script).toContain('hold "$pr" "merge refused: ');
+		expect(script).toContain('hold "$pr" "matching HOLD_PATHS failed: ');
 		expect(script).toContain('hold "$pr" "merge conflict"');
 		expect(script).toContain('hold "$pr" "mergeability still unknown"');
 	});
@@ -925,5 +1018,341 @@ describe("the gate's order and merge", () => {
 		expect(at("gh pr merge")).toBeLessThan(
 			at("::notice title=Merged #$pr::$sha"),
 		);
+	});
+});
+
+// A gh that answers from fixture JSON, so gate() runs as the job runs it. It lives in the test
+// file and in a temp dir that is first on PATH. `pr view` answers with the "pr view" fixture, run
+// through the --jq expression if there is one, and once a merge was tried with the "pr view after
+// merge" fixture; `api <path>` with the fixture named by the path;
+// `pr merge` succeeds, or fails with the "merge error" fixture on stderr. A path without a fixture
+// fails the call, so the gate can't read something the test did not say. Every call is logged.
+const FAKE_GH = `#!/usr/bin/env bash
+set -euo pipefail
+echo "gh $*" >> "$FAKE_GH/calls"
+jqexpr=
+cmd=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --jq) jqexpr=$2; shift 2 ;;
+    -R|--json|--match-head-commit) shift 2 ;;
+    --paginate|--merge|--delete-branch) shift ;;
+    *) cmd="$cmd $1"; shift ;;
+  esac
+done
+case $cmd in
+  " pr view "*)
+    key="pr view"
+    if [ -e "$FAKE_GH/merge-attempted" ]; then key="pr view after merge"; fi ;;
+  " pr merge "*)
+    touch "$FAKE_GH/merge-attempted"
+    merge_error=$(jq -r '."merge error" // empty' "$FAKE_GH/routes.json")
+    if [ -n "$merge_error" ]; then echo "$merge_error" >&2; exit 1; fi
+    echo "merged"; exit 0 ;;
+  " api "*) key=$(sed 's/^ api //' <<<"$cmd") ;;
+  *) echo "fake gh: unexpected call: $cmd" >&2; exit 98 ;;
+esac
+if ! jq -e --arg k "$key" 'has($k)' "$FAKE_GH/routes.json" >/dev/null; then
+  echo "fake gh: no fixture for $key" >&2; exit 99
+fi
+jq --arg k "$key" '.[$k]' "$FAKE_GH/routes.json" > "$FAKE_GH/value.json"
+if [ -n "$jqexpr" ]; then jq -r "$jqexpr" "$FAKE_GH/value.json"; else cat "$FAKE_GH/value.json"; fi
+`;
+
+// Time is not what these tests are about: if the gate ever sleeps, waiting for mergeability, the
+// fake fails it at once instead of the test waiting 50 seconds.
+const FAKE_SLEEP = `#!/usr/bin/env bash
+echo "fake sleep: the gate waited" >&2
+exit 1
+`;
+
+describe("gate(), run by the job's own script against a fake gh", () => {
+	const REPO = "merchezattor/focus";
+	const api = (path: string) => `repos/${REPO}/${path}`;
+	const RUNS = api(
+		`actions/runs?head_sha=${HEAD}&event=pull_request&per_page=100`,
+	);
+	const jobsOf = (runId: number) =>
+		api(`actions/runs/${runId}/jobs?per_page=100`);
+
+	/** The jobs of a CI run: its `ci-ok`, whose check run has the given id. */
+	const ciJobs = (checkRunId: number, conclusion: string | null) => ({
+		jobs: [
+			{
+				name: "ci-ok",
+				conclusion,
+				check_run_url: `https://api.github.com/repos/${REPO}/check-runs/${checkRunId}`,
+			},
+		],
+	});
+	const checkRun = (id: number, name: string, conclusion: string) => ({
+		id,
+		name,
+		status: "completed",
+		conclusion,
+	});
+
+	/** Fixtures of a pull request that passes every gate; a test overrides what its case is about. */
+	const passing = (over: Record<string, unknown> = {}) => ({
+		"pr view": {
+			state: "OPEN",
+			isDraft: false,
+			baseRefName: "main",
+			headRefOid: HEAD,
+			isCrossRepository: false,
+			labels: [],
+			mergeable: "MERGEABLE",
+		},
+		[api("pulls/7/files")]: [{ filename: "README.md" }],
+		[api("pulls/7/reviews")]: [
+			{
+				user: { login: "rolo-rev" },
+				state: "APPROVED",
+				commit_id: HEAD,
+				submitted_at: "2026-12-21T10:01:00Z",
+			},
+		],
+		[RUNS]: {
+			workflow_runs: [
+				run(101, "completed", "success", "CI", 6),
+				{
+					id: 200,
+					name: "Claude Code Review",
+					status: "completed",
+					conclusion: "success",
+					run_number: 3,
+				},
+			],
+		},
+		[jobsOf(101)]: ciJobs(1010, "success"),
+		[api(`commits/${HEAD}/check-runs`)]: { check_runs: [] },
+		...over,
+	});
+
+	const dirs: string[] = [];
+	afterEach(() => {
+		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true });
+	});
+
+	/** The workflow's whole `run` script for pull request 7, with the fake gh first on PATH. */
+	function job(
+		routes: Record<string, unknown>,
+		extraEnv: Record<string, string> = {},
+	) {
+		// Under node_modules, which git ignores, and not in /tmp: where /tmp is mounted noexec bash
+		// skips the fake gh and runs the real one on PATH.
+		const base = join(root, "node_modules", ".cache");
+		mkdirSync(base, { recursive: true });
+		const dir = mkdtempSync(join(base, "automerge-"));
+		dirs.push(dir);
+		for (const [name, body] of [
+			["gh", FAKE_GH],
+			["sleep", FAKE_SLEEP],
+		]) {
+			writeFileSync(join(dir, name), body);
+			chmodSync(join(dir, name), 0o755);
+		}
+		writeFileSync(join(dir, "routes.json"), JSON.stringify(routes));
+		writeFileSync(join(dir, "calls"), "");
+		const r = spawnSync("bash", ["-c", script], {
+			encoding: "utf8",
+			env: {
+				...wfEnv,
+				PATH: `${dir}:${process.env.PATH}`,
+				TMPDIR: dir,
+				// A gh that did run for real would write its state under HOME; keep that in the dir.
+				HOME: dir,
+				FAKE_GH: dir,
+				REPO,
+				EVENT_PR: "7",
+				...extraEnv,
+			},
+		});
+		const calls = readFileSync(join(dir, "calls"), "utf8").split("\n");
+		return {
+			status: r.status,
+			stdout: r.stdout,
+			stderr: r.stderr,
+			merges: calls.filter((c) => c.startsWith("gh pr merge")),
+		};
+	}
+
+	const notMerged = (reason: string) =>
+		`::notice title=Not merged #7::${reason}`;
+	const merged = `::notice title=Merged #7::${HEAD}`;
+	const mergeCall = `gh pr merge 7 -R ${REPO} --merge --delete-branch --match-head-commit ${HEAD}`;
+
+	it("merges a pull request that passes every gate, with the merge command the standards pin", () => {
+		const r = job(passing());
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(merged);
+		expect(r.merges).toEqual([mergeCall]);
+	});
+
+	it("holds, and names grep's error, when a HOLD_PATHS pattern is not a regex", () => {
+		const r = job(passing(), { HOLD_PATHS: BAD_HOLD_PATHS });
+		expect(r.status, r.stderr).toBe(0);
+		expect(sameFd(r.stdout)).toContain(
+			notMerged(`matching HOLD_PATHS failed: ${grepError()}`),
+		);
+		expect(r.stdout).not.toContain("Merged #7");
+		expect(r.merges).toEqual([]);
+	});
+
+	it("does not hold for gate files when no changed file matches any pattern", () => {
+		// grep exits 1 for no match. These paths come near a pattern each and match none.
+		const r = job(
+			passing({
+				[api("pulls/7/files")]: [
+					{ filename: "docs/AGENTS.md.bak" },
+					{ filename: "src/AGENTS.md" },
+					{ filename: "my-package.json" },
+					{ filename: "apps/web/src/x.github/y" },
+				],
+			}),
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).not.toContain("gate files");
+		expect(r.stdout).toContain(merged);
+		expect(r.merges).toEqual([mergeCall]);
+	});
+
+	it("still holds a pull request that changes a gate file", () => {
+		const r = job(
+			passing({ [api("pulls/7/files")]: [{ filename: "AGENTS.md" }] }),
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(notMerged("changes gate files (AGENTS.md )"));
+		expect(r.merges).toEqual([]);
+	});
+
+	it("merges when the head has a cancelled CI run and a newer CI run with a green ci-ok", () => {
+		// A closed and reopened pull request: cancel-in-progress cancelled the older run, its
+		// ci-ok job, and with it a cancelled check run on the same commit. The older run comes last
+		// in the list and has the higher id, so only run_number says it is the older.
+		const r = job(
+			passing({
+				[RUNS]: {
+					workflow_runs: [
+						run(101, "completed", "success", "CI", 6),
+						run(300, "completed", "cancelled", "CI", 5),
+					],
+				},
+				[jobsOf(101)]: ciJobs(1010, "success"),
+				[jobsOf(300)]: ciJobs(3000, "cancelled"),
+				[api(`commits/${HEAD}/check-runs`)]: {
+					check_runs: [
+						checkRun(3000, "ci-ok", "cancelled"),
+						checkRun(1010, "ci-ok", "success"),
+					],
+				},
+			}),
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(merged);
+		expect(r.merges).toEqual([mergeCall]);
+	});
+
+	it("still holds for a failed check that is not one of an older CI run's", () => {
+		const r = job(
+			passing({
+				[RUNS]: {
+					workflow_runs: [
+						run(101, "completed", "success", "CI", 6),
+						run(300, "completed", "cancelled", "CI", 5),
+					],
+				},
+				[jobsOf(300)]: ciJobs(3000, "cancelled"),
+				[api(`commits/${HEAD}/check-runs`)]: {
+					check_runs: [
+						checkRun(3000, "ci-ok", "cancelled"),
+						checkRun(9000, "e2e", "failure"),
+					],
+				},
+			}),
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(notMerged("failed checks: e2e "));
+		expect(r.merges).toEqual([]);
+	});
+
+	it.each([
+		"cancelled",
+		"failure",
+	])("holds when the newest CI run's ci-ok was %s, whatever an older run did", (conclusion) => {
+		const r = job(
+			passing({
+				[RUNS]: {
+					workflow_runs: [
+						run(300, "completed", "success", "CI", 5),
+						run(101, "completed", conclusion, "CI", 6),
+					],
+				},
+				[jobsOf(101)]: ciJobs(1010, conclusion),
+				[jobsOf(300)]: ciJobs(3000, "success"),
+			}),
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(notMerged(`ci-ok did not pass on ${HEAD}`));
+		expect(r.merges).toEqual([]);
+	});
+
+	it("holds when the newest CI run is unfinished, whatever an older run did", () => {
+		const r = job(
+			passing({
+				[RUNS]: {
+					workflow_runs: [
+						run(300, "completed", "success", "CI", 5),
+						run(101, "in_progress", null, "CI", 6),
+					],
+				},
+			}),
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(notMerged(`a CI run on ${HEAD} is unfinished`));
+		expect(r.merges).toEqual([]);
+	});
+
+	it("holds with 'merge refused' and gh's error, and does not crash the job, when GitHub refuses the merge", () => {
+		const error =
+			"GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)";
+		const r = job(
+			passing({
+				"merge error": error,
+				"pr view after merge": { state: "OPEN" },
+			}),
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(notMerged(`merge refused: ${error}`));
+		expect(r.stdout).not.toContain("Merged #7");
+		expect(r.merges).toEqual([mergeCall]);
+	});
+
+	it("says it merged, with a warning, when only deleting the branch failed after the merge", () => {
+		const error =
+			"failed to delete remote branch t_fc0c56bf-automerge-fixes: HTTP 422: Reference does not exist";
+		const r = job(
+			passing({
+				"merge error": error,
+				"pr view after merge": { state: "MERGED" },
+			}),
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(merged);
+		expect(r.stdout).toContain(
+			`::warning title=Branch not deleted #7::${error}`,
+		);
+		expect(r.stdout).not.toContain("merge refused");
+		expect(r.stdout).not.toContain("Not merged");
+		expect(r.merges).toEqual([mergeCall]);
+	});
+
+	it("still ends the job on an error elsewhere: a call the fixtures do not answer", () => {
+		const routes = passing();
+		delete (routes as Record<string, unknown>)[api("pulls/7/reviews")];
+		const r = job(routes);
+		expect(r.status).not.toBe(0);
+		expect(r.stdout).not.toContain("Merged #7");
+		expect(r.merges).toEqual([]);
 	});
 });
