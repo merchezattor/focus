@@ -1,6 +1,6 @@
 import { isSingleEmoji } from "@focus/core/types/habit";
 import { describe, expect, it } from "vitest";
-import { HABIT_EMOJI_THEMES } from "../habit-emojis";
+import { HABIT_EMOJI_THEMES, HABIT_EMOJIS } from "../habit-emojis";
 
 /** The picker's flat list before the themes. It stays offered, so it is spelled out here. */
 const PREVIOUS_24 = [
@@ -44,12 +44,25 @@ const FLAGS = [
 	"🇷🇺",
 ];
 
-const all = HABIT_EMOJI_THEMES.flatMap((t) => t.emojis);
+const all = HABIT_EMOJIS;
 const glyphs = all.map((e) => e.emoji);
 
 describe("HABIT_EMOJI_THEMES", () => {
+	it("lists the flat HABIT_EMOJIS as every theme's emoji, in theme order", () => {
+		const expected = HABIT_EMOJI_THEMES.flatMap((t) => [...t.emojis]);
+		expect(expected.length).toBeGreaterThan(0);
+		expect(HABIT_EMOJIS).toEqual(expected);
+	});
+
+	it("names the no-sugar and no-alcohol choices as such", () => {
+		const nameOf = (emoji: string) =>
+			HABIT_EMOJIS.find((e) => e.emoji === emoji)?.name;
+		expect(nameOf("🍬")).toBe("No sugar");
+		expect(nameOf("🍺")).toBe("No alcohol");
+	});
+
 	it("groups the emoji under the six themes, in order", () => {
-		expect(HABIT_EMOJI_THEMES.map((t) => t.theme)).toEqual([
+		expect(HABIT_EMOJI_THEMES.map((t) => t.title)).toEqual([
 			"Sports & fitness",
 			"Mind & meditation",
 			"Reading & journaling",

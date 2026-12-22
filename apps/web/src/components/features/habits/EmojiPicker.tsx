@@ -2,11 +2,9 @@
 
 import { useId } from "react";
 import { cn } from "@/lib/utils";
-import { HABIT_EMOJI_THEMES } from "./habit-emojis";
+import { HABIT_EMOJI_THEMES, HABIT_EMOJIS } from "./habit-emojis";
 
-const LISTED_EMOJI = new Set(
-	HABIT_EMOJI_THEMES.flatMap((t) => t.emojis.map((e) => e.emoji)),
-);
+const LISTED_EMOJI = new Set(HABIT_EMOJIS.map((e) => e.emoji));
 
 interface EmojiPickerProps {
 	value: string;
@@ -97,9 +95,9 @@ export function EmojiPicker({
 			)}
 			{HABIT_EMOJI_THEMES.map((theme, i) => (
 				<Section
-					key={theme.theme}
+					key={theme.title}
 					id={`${idPrefix}-theme-${i}`}
-					title={theme.theme}
+					title={theme.title}
 				>
 					{theme.emojis.map(({ emoji, name }) => (
 						<EmojiButton

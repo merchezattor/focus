@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@/test/test-utils";
 import { EmojiPicker } from "../EmojiPicker";
-import { HABIT_EMOJI_THEMES } from "../habit-emojis";
+import { HABIT_EMOJI_THEMES, HABIT_EMOJIS } from "../habit-emojis";
 
-const total = HABIT_EMOJI_THEMES.flatMap((t) => t.emojis).length;
+const total = HABIT_EMOJIS.length;
 
 describe("EmojiPicker", () => {
 	it("shows each theme as a header above its emoji, in order", () => {
@@ -11,10 +11,10 @@ describe("EmojiPicker", () => {
 		const picker = screen.getByTestId("emoji-picker");
 		const headings = within(picker).getAllByRole("heading", { level: 3 });
 		expect(headings.map((h) => h.textContent)).toEqual(
-			HABIT_EMOJI_THEMES.map((t) => t.theme),
+			HABIT_EMOJI_THEMES.map((t) => t.title),
 		);
 		HABIT_EMOJI_THEMES.forEach((theme, i) => {
-			const group = within(picker).getByRole("group", { name: theme.theme });
+			const group = within(picker).getByRole("group", { name: theme.title });
 			expect(group).toContainElement(headings[i]);
 			expect(within(group).getAllByRole("button")).toHaveLength(
 				theme.emojis.length,
@@ -25,7 +25,7 @@ describe("EmojiPicker", () => {
 
 	it("names every emoji button by what it is, not by the bare glyph", () => {
 		render(<EmojiPicker value="" onChange={vi.fn()} />);
-		for (const { emoji, name } of HABIT_EMOJI_THEMES.flatMap((t) => t.emojis)) {
+		for (const { emoji, name } of HABIT_EMOJIS) {
 			const button = screen.getByRole("button", { name });
 			expect(button).toHaveAccessibleName(name);
 			expect(button).toHaveTextContent(emoji);
@@ -33,6 +33,22 @@ describe("EmojiPicker", () => {
 		expect(
 			screen.getByRole("button", { name: "Japan flag" }),
 		).toBeInTheDocument();
+	});
+
+	it("offers the sugar and alcohol emoji as no-sugar and no-alcohol choices", () => {
+		render(<EmojiPicker value="" onChange={vi.fn()} />);
+		expect(screen.getByRole("button", { name: "No sugar" })).toHaveTextContent(
+			"🍬",
+		);
+		expect(
+			screen.getByRole("button", { name: "No alcohol" }),
+		).toHaveTextContent("🍺");
+		expect(
+			screen.queryByRole("button", { name: "Sugar" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Alcohol" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("marks only the selected emoji as pressed and highlighted", () => {

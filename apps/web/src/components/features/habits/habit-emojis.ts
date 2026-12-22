@@ -5,7 +5,7 @@ export interface HabitEmoji {
 }
 
 export interface HabitEmojiTheme {
-	theme: string;
+	title: string;
 	emojis: readonly HabitEmoji[];
 }
 
@@ -16,7 +16,7 @@ export interface HabitEmojiTheme {
  */
 export const HABIT_EMOJI_THEMES: readonly HabitEmojiTheme[] = [
 	{
-		theme: "Sports & fitness",
+		title: "Sports & fitness",
 		emojis: [
 			{ emoji: "🏃", name: "Running" },
 			{ emoji: "💪", name: "Strength" },
@@ -37,7 +37,7 @@ export const HABIT_EMOJI_THEMES: readonly HabitEmojiTheme[] = [
 		],
 	},
 	{
-		theme: "Mind & meditation",
+		title: "Mind & meditation",
 		emojis: [
 			{ emoji: "🧘", name: "Meditation" },
 			{ emoji: "🙏", name: "Prayer" },
@@ -54,7 +54,7 @@ export const HABIT_EMOJI_THEMES: readonly HabitEmojiTheme[] = [
 		],
 	},
 	{
-		theme: "Reading & journaling",
+		title: "Reading & journaling",
 		emojis: [
 			{ emoji: "📚", name: "Books" },
 			{ emoji: "📖", name: "Reading" },
@@ -71,7 +71,7 @@ export const HABIT_EMOJI_THEMES: readonly HabitEmojiTheme[] = [
 		],
 	},
 	{
-		theme: "Food & health",
+		title: "Food & health",
 		emojis: [
 			{ emoji: "💧", name: "Water" },
 			{ emoji: "🥗", name: "Salad" },
@@ -81,8 +81,8 @@ export const HABIT_EMOJI_THEMES: readonly HabitEmojiTheme[] = [
 			{ emoji: "🥕", name: "Carrot" },
 			{ emoji: "🍵", name: "Tea" },
 			{ emoji: "🍳", name: "Cooking" },
-			{ emoji: "🍬", name: "Sugar" },
-			{ emoji: "🍺", name: "Alcohol" },
+			{ emoji: "🍬", name: "No sugar" },
+			{ emoji: "🍺", name: "No alcohol" },
 			{ emoji: "🚭", name: "No smoking" },
 			{ emoji: "🚫", name: "Quit" },
 			{ emoji: "😴", name: "Sleep" },
@@ -92,7 +92,7 @@ export const HABIT_EMOJI_THEMES: readonly HabitEmojiTheme[] = [
 		],
 	},
 	{
-		theme: "Learning & languages",
+		title: "Learning & languages",
 		emojis: [
 			{ emoji: "🧠", name: "Brain" },
 			{ emoji: "🎓", name: "Graduation" },
@@ -114,7 +114,7 @@ export const HABIT_EMOJI_THEMES: readonly HabitEmojiTheme[] = [
 		],
 	},
 	{
-		theme: "Home, work & other",
+		title: "Home, work & other",
 		emojis: [
 			{ emoji: "🧹", name: "Cleaning" },
 			{ emoji: "🧺", name: "Laundry" },
@@ -136,3 +136,8 @@ export const HABIT_EMOJI_THEMES: readonly HabitEmojiTheme[] = [
 		],
 	},
 ];
+
+/** Every offered emoji in one list, in theme order. */
+export const HABIT_EMOJIS: readonly HabitEmoji[] = HABIT_EMOJI_THEMES.flatMap(
+	(t) => t.emojis,
+);
