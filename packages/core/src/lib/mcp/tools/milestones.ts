@@ -1,15 +1,63 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { Milestone } from "../../../types";
+import {
+	type Milestone,
+	type MilestoneLinksUpdate,
+	milestoneLinksSchema,
+} from "../../../types";
+import {
+	MilestoneLinkTargetNotFoundError,
+	readMilestoneLinks,
+} from "../../milestone-links";
 import {
 	createMilestone,
 	deleteMilestone,
+	readGoals,
 	readMilestones,
+	readProjects,
 	updateMilestone,
 } from "../../storage";
 import type { MCPResponse, MCPToolHandler } from "../types";
 
 const listMilestonesInputSchema = z.object({});
+
+// The link lists reuse the REST schema, so an id that is not a UUID is refused
+// before a handler runs. Both are optional: omitted means "leave as it is".
+const linkFields = {
+	goalIds: milestoneLinksSchema.shape.goalIds
+		.optional()
+		.describe(
+			"UUIDs of the Goals this milestone is linked to. Replaces all of its Goal links; an empty array clears them; omit to leave them unchanged. Every id must be one of the user's Goals.",
+		),
+	projectIds: milestoneLinksSchema.shape.projectIds
+		.optional()
+		.describe(
+			"UUIDs of the Projects or Groups this milestone is linked to. Replaces all of its Project links; an empty array clears them; omit to leave them unchanged. Every id must be one of the user's Projects or Groups.",
+		),
+};
+
+/** Undefined when neither list is sent, so storage writes nothing for links. */
+function linksFrom(
+	args: MilestoneLinksUpdate,
+): MilestoneLinksUpdate | undefined {
+	if (args.goalIds === undefined && args.projectIds === undefined) {
+		return undefined;
+	}
+	return { goalIds: args.goalIds, projectIds: args.projectIds };
+}
+
+function errorResponse(action: string, error: unknown): MCPResponse {
+	const message =
+		error instanceof MilestoneLinkTargetNotFoundError
+			? `${error.message}. Every id in goalIds must be one of your Goals and every id in projectIds one of your Projects or Groups (see focus_list_goals and focus_list_projects). Nothing was saved.`
+			: error instanceof Error
+				? error.message
+				: "Unknown error";
+	return {
+		content: [{ type: "text" as const, text: `Error ${action}: ${message}` }],
+		isError: true,
+	};
+}
 
 const createMilestoneInputSchema = z.object({
 	title: z
@@ -28,6 +76,7 @@ const createMilestoneInputSchema = z.object({
 		.describe(
 			"Milestone date as an ISO 8601 timestamp. Treated as a calendar day in the UI.",
 		),
+	...linkFields,
 });
 
 const updateMilestoneInputSchema = z.object({
@@ -50,6 +99,7 @@ const updateMilestoneInputSchema = z.object({
 		.describe(
 			"New milestone date as an ISO 8601 timestamp. Treated as a calendar day in the UI.",
 		),
+	...linkFields,
 });
 
 const deleteMilestoneInputSchema = z.object({
@@ -60,27 +110,41 @@ export const focusListMilestones: MCPToolHandler<
 	z.infer<typeof listMilestonesInputSchema>
 > = async (_args, context): Promise<MCPResponse> => {
 	try {
-		const milestones = await readMilestones(context.user.id);
+		const userId = context.user.id;
+		const [milestones, links, goals, projects] = await Promise.all([
+			readMilestones(userId),
+			readMilestoneLinks(userId),
+			readGoals(userId),
+			readProjects(userId),
+		]);
+		const goalNames = new Map(goals.map((goal) => [goal.id, goal.name]));
+		const projectNames = new Map(
+			projects.map((project) => [project.id, project.name]),
+		);
+		// Each id comes with its name so the agent needs no further lookup. An id
+		// with no row (deleted a moment ago) is skipped, as the web does.
+		const named = (ids: string[], names: Map<string, string>) =>
+			ids
+				.flatMap((id) => {
+					const name = names.get(id);
+					return name === undefined ? [] : [{ id, name }];
+				})
+				.sort((a, b) => a.name.localeCompare(b.name));
+		const data = milestones.map((milestone) => ({
+			...milestone,
+			goals: named(links[milestone.id]?.goalIds ?? [], goalNames),
+			projects: named(links[milestone.id]?.projectIds ?? [], projectNames),
+		}));
 		return {
 			content: [
 				{
 					type: "text" as const,
-					text: JSON.stringify({ success: true, data: milestones }),
+					text: JSON.stringify({ success: true, data }),
 				},
 			],
 		};
 	} catch (error) {
-		return {
-			content: [
-				{
-					type: "text" as const,
-					text: `Error listing milestones: ${
-						error instanceof Error ? error.message : "Unknown error"
-					}`,
-				},
-			],
-			isError: true,
-		};
+		return errorResponse("listing milestones", error);
 	}
 };
 
@@ -103,28 +167,26 @@ export const focusCreateMilestone: MCPToolHandler<
 			context.user.id,
 			context.actorType,
 			context.tokenName,
+			linksFrom(args),
 		);
 
 		return {
 			content: [
 				{
 					type: "text" as const,
-					text: JSON.stringify({ success: true, data: milestone }),
+					text: JSON.stringify({
+						success: true,
+						data: {
+							...milestone,
+							goalIds: args.goalIds ?? [],
+							projectIds: args.projectIds ?? [],
+						},
+					}),
 				},
 			],
 		};
 	} catch (error) {
-		return {
-			content: [
-				{
-					type: "text" as const,
-					text: `Error creating milestone: ${
-						error instanceof Error ? error.message : "Unknown error"
-					}`,
-				},
-			],
-			isError: true,
-		};
+		return errorResponse("creating milestone", error);
 	}
 };
 
@@ -137,6 +199,7 @@ export const focusUpdateMilestone: MCPToolHandler<
 		if (args.description !== undefined) updates.description = args.description;
 		if (args.targetDate !== undefined)
 			updates.targetDate = new Date(args.targetDate);
+		const links = linksFrom(args);
 
 		await updateMilestone(
 			args.id,
@@ -144,6 +207,7 @@ export const focusUpdateMilestone: MCPToolHandler<
 			context.user.id,
 			context.actorType,
 			context.tokenName,
+			links,
 		);
 
 		return {
@@ -152,23 +216,13 @@ export const focusUpdateMilestone: MCPToolHandler<
 					type: "text" as const,
 					text: JSON.stringify({
 						success: true,
-						data: { id: args.id, ...updates },
+						data: { id: args.id, ...updates, ...links },
 					}),
 				},
 			],
 		};
 	} catch (error) {
-		return {
-			content: [
-				{
-					type: "text" as const,
-					text: `Error updating milestone: ${
-						error instanceof Error ? error.message : "Unknown error"
-					}`,
-				},
-			],
-			isError: true,
-		};
+		return errorResponse("updating milestone", error);
 	}
 };
 
@@ -209,19 +263,22 @@ export const focusDeleteMilestone: MCPToolHandler<
 export const milestoneTools = [
 	{
 		name: "focus_list_milestones",
-		description: "List all milestones.",
+		description:
+			"List all milestones. Each carries `goals` and `projects`: the Goals and Projects/Groups it is linked to, as { id, name }.",
 		schema: listMilestonesInputSchema,
 		handler: focusListMilestones,
 	},
 	{
 		name: "focus_create_milestone",
-		description: "Create a new milestone.",
+		description:
+			"Create a new milestone, optionally linked to Goals (goalIds) and Projects or Groups (projectIds).",
 		schema: createMilestoneInputSchema,
 		handler: focusCreateMilestone,
 	},
 	{
 		name: "focus_update_milestone",
-		description: "Update a milestone by ID.",
+		description:
+			"Update a milestone by ID. goalIds and projectIds each replace that kind of link in full; an empty array clears it; omitting it leaves it unchanged.",
 		schema: updateMilestoneInputSchema,
 		handler: focusUpdateMilestone,
 	},

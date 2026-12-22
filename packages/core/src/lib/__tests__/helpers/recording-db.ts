@@ -18,6 +18,8 @@ export interface RecordedQuery {
 	orderBy?: string;
 	/** Set by `onConflictDoNothing`: the column names of the conflict target. */
 	onConflictDoNothing?: string[];
+	/** Set when the transaction the query ran in threw: Postgres would undo it. */
+	rolledBack?: true;
 }
 
 const dialect = new PgDialect();
@@ -89,7 +91,16 @@ export function createRecordingDb(results: unknown[] = []) {
 		insert: (table: unknown) => builder("insert", table),
 		update: (table: unknown) => builder("update", table),
 		delete: (table: unknown) => builder("delete", table),
-		transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb(db),
+		transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
+			const start = queries.length;
+			try {
+				return await cb(db);
+			} catch (error) {
+				// A throwing transaction commits nothing, so its writes are marked.
+				for (const query of queries.slice(start)) query.rolledBack = true;
+				throw error;
+			}
+		},
 	};
 
 	return { db, queries };
