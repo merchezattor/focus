@@ -21,7 +21,8 @@ function Dashboard() {
 	const projects = useQuery(projectsQuery(false));
 	const stats = useQuery(projectStatsQuery("actionable"));
 	const milestones = useQuery(milestonesQuery());
-	// The Habits group doesn't hold up the page; it appears once both have loaded.
+	// The Habits group doesn't hold up the page; it appears once the Habits, their
+	// Streaks and the Goals (for Edit Habit's Goal select) have all loaded.
 	const habits = useQuery(habitsQuery());
 	const habitStreaks = useQuery(habitStreaksQuery(toLocalDateString()));
 	// Only for the Goal select of Edit Habit, opened from a Habit row.

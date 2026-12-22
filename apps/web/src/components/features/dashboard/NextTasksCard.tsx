@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { TaskItem } from "@/components/features/tasks/TaskItem";
 import { Card, CardContent } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import type {
 	GroupedNextTasks,
 	NextTaskGroupKey,
@@ -39,41 +40,40 @@ export function NextTasksCard({
 	return (
 		<Card className="min-h-0 flex-1" data-testid="today-task-list">
 			<CardContent className="min-h-0 flex-1 overflow-y-auto pt-3">
-				{!hasTasks && !habitsGroup ? (
-					<div className="py-8 text-sm text-muted-foreground">
-						No upcoming tasks yet.
-					</div>
-				) : (
-					<div className="space-y-8">
-						{habitsGroup}
-						{!hasTasks && (
-							<div className="text-sm text-muted-foreground">
-								No upcoming tasks yet.
+				<div className="space-y-8">
+					{habitsGroup}
+					{!hasTasks && (
+						<div
+							className={cn(
+								"text-sm text-muted-foreground",
+								!habitsGroup && "py-8",
+							)}
+						>
+							No upcoming tasks yet.
+						</div>
+					)}
+					{visibleGroups.map((groupKey) => (
+						<section key={groupKey}>
+							<h2 className="mb-4 border-b px-1 pb-2 text-sm font-bold">
+								{groupLabels[groupKey]}
+							</h2>
+							<div className="space-y-3">
+								{groups[groupKey].map((entry) => (
+									<TaskItem
+										key={entry.task.id}
+										task={entry.task}
+										onToggle={onToggle}
+										onEdit={onEdit}
+										projectName={entry.projectName}
+										projectColor={entry.projectColor}
+										parentTitle={entry.parentTitle}
+										showOrigin={true}
+									/>
+								))}
 							</div>
-						)}
-						{visibleGroups.map((groupKey) => (
-							<section key={groupKey}>
-								<h2 className="mb-4 border-b px-1 pb-2 text-sm font-bold">
-									{groupLabels[groupKey]}
-								</h2>
-								<div className="space-y-3">
-									{groups[groupKey].map((entry) => (
-										<TaskItem
-											key={entry.task.id}
-											task={entry.task}
-											onToggle={onToggle}
-											onEdit={onEdit}
-											projectName={entry.projectName}
-											projectColor={entry.projectColor}
-											parentTitle={entry.parentTitle}
-											showOrigin={true}
-										/>
-									))}
-								</div>
-							</section>
-						))}
-					</div>
-				)}
+						</section>
+					))}
+				</div>
 			</CardContent>
 		</Card>
 	);

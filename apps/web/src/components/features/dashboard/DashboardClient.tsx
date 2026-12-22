@@ -270,15 +270,18 @@ export function DashboardClient({
 						<NextTasksCard
 							groups={nextTaskGroups}
 							habitsGroup={
-								// Both queries must have landed: a Habit whose Streak is not
-								// read yet would show a wrong zero. No Working Habit, no group.
+								// All three queries must have landed: a Habit whose Streak is
+								// not read yet would show a wrong zero, and Edit Habit opened
+								// before the Goals load would show an empty Goal select for a
+								// Habit that has a Goal. No Working Habit, no group.
 								habits &&
 								habitStreaks &&
+								goals &&
 								habits.some((h) => h.status === "working") ? (
 									<HabitsGroup
 										habits={habits}
 										streaks={habitStreaks}
-										goals={goals ?? []}
+										goals={goals}
 									/>
 								) : null
 							}

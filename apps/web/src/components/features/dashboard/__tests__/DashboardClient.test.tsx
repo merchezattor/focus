@@ -65,6 +65,7 @@ function renderDashboard(
 				initialMilestones={[]}
 				habits={habits}
 				habitStreaks={habitStreaks}
+				goals={[]}
 				title="Today"
 				filterType="today"
 				{...props}
@@ -170,6 +171,30 @@ describe("DashboardClient (Today)", () => {
 		// rows now would show wrong zeros and toggle from the wrong state.
 		renderDashboard({ habitStreaks: undefined });
 		expect(screen.queryByTestId("today-habits-group")).not.toBeInTheDocument();
+	});
+
+	it("has no Habits group until the Goals have loaded, then shows it", () => {
+		// Edit Habit opened before the Goals load would show an empty Goal select
+		// for a Habit that has a Goal.
+		const { rerender } = renderDashboard({ goals: undefined });
+		expect(screen.queryByTestId("today-habits-group")).not.toBeInTheDocument();
+
+		rerender(
+			<SidebarProvider>
+				<DashboardClient
+					initialTasks={[task]}
+					initialProjects={[project]}
+					initialProjectStats={[]}
+					initialMilestones={[]}
+					habits={habits}
+					habitStreaks={habitStreaks}
+					goals={[]}
+					title="Today"
+					filterType="today"
+				/>
+			</SidebarProvider>,
+		);
+		expect(screen.getByTestId("today-habits-group")).toBeInTheDocument();
 	});
 
 	it("has no Habits group until the habits have loaded", () => {
