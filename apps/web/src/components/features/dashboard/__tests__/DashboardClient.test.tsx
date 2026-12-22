@@ -7,7 +7,7 @@ import {
 	createProject,
 	createTask,
 } from "@/test/fixtures";
-import { render, screen, within } from "@/test/test-utils";
+import { render, screen, waitFor, within } from "@/test/test-utils";
 import { DashboardClient } from "../DashboardClient";
 
 const habits = [
@@ -53,10 +53,10 @@ const boardTask = createTask({
 	projectId: "p-board",
 });
 
-function renderDashboard(
+function dashboard(
 	props: Partial<React.ComponentProps<typeof DashboardClient>> = {},
 ) {
-	return render(
+	return (
 		<SidebarProvider>
 			<DashboardClient
 				initialTasks={[task]}
@@ -70,15 +70,20 @@ function renderDashboard(
 				filterType="today"
 				{...props}
 			/>
-		</SidebarProvider>,
+		</SidebarProvider>
 	);
 }
+
+const renderDashboard = (
+	props: Partial<React.ComponentProps<typeof DashboardClient>> = {},
+) => render(dashboard(props));
 
 const follows = (a: Node, b: Node) =>
 	Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe("DashboardClient (Today)", () => {
 	beforeEach(() => {
+		vi.unstubAllGlobals();
 		vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams());
 	});
 
@@ -173,28 +178,31 @@ describe("DashboardClient (Today)", () => {
 		expect(screen.queryByTestId("today-habits-group")).not.toBeInTheDocument();
 	});
 
-	it("has no Habits group until the Goals have loaded, then shows it", () => {
+	it("shows the Habits group and checks in while the Goals are loading or failed, but opens Edit Habit only once they have loaded", async () => {
 		// Edit Habit opened before the Goals load would show an empty Goal select
-		// for a Habit that has a Goal.
-		const { rerender } = renderDashboard({ goals: undefined });
-		expect(screen.queryByTestId("today-habits-group")).not.toBeInTheDocument();
+		// for a Habit that has a Goal; a failed Goals query must not hide Check-in.
+		HTMLElement.prototype.hasPointerCapture = vi.fn().mockReturnValue(false);
+		HTMLElement.prototype.setPointerCapture = vi.fn();
+		HTMLElement.prototype.releasePointerCapture = vi.fn();
+		HTMLElement.prototype.scrollIntoView = vi.fn();
+		const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+		vi.stubGlobal("fetch", fetchMock);
+		const { user, rerender } = renderDashboard({ goals: undefined });
 
-		rerender(
-			<SidebarProvider>
-				<DashboardClient
-					initialTasks={[task]}
-					initialProjects={[project]}
-					initialProjectStats={[]}
-					initialMilestones={[]}
-					habits={habits}
-					habitStreaks={habitStreaks}
-					goals={[]}
-					title="Today"
-					filterType="today"
-				/>
-			</SidebarProvider>,
+		expect(screen.getByTestId("today-habits-group")).toHaveTextContent(
+			"Habits 0/1",
 		);
-		expect(screen.getByTestId("today-habits-group")).toBeInTheDocument();
+		await user.click(screen.getByText("Meditate"));
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		await user.click(
+			screen.getByRole("checkbox", { name: "Check in Meditate today" }),
+		);
+		await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+		expect(fetchMock.mock.calls[0][0]).toBe("/api/habits/check-ins");
+
+		rerender(dashboard({ goals: [] }));
+		await user.click(screen.getByText("Meditate"));
+		expect(await screen.findByRole("dialog")).toBeInTheDocument();
 	});
 
 	it("has no Habits group until the habits have loaded", () => {

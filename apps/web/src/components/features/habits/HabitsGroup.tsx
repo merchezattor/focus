@@ -13,7 +13,12 @@ import { HabitDialog } from "./HabitDialog";
 interface HabitsGroupProps {
 	habits: Habit[];
 	streaks: Record<string, HabitStreak>;
-	goals: Goal[];
+	/**
+	 * Undefined while the Goals load, or when they failed to load. Edit Habit
+	 * then stays closed: it would show an empty Goal select for a Habit that
+	 * has a Goal. Check-in does not need Goals.
+	 */
+	goals?: Goal[];
 }
 
 interface RowState {
@@ -105,7 +110,9 @@ export function HabitsGroup({ habits, streaks, goals }: HabitsGroupProps) {
 						state={rowState(habit.id)}
 						busy={busy[habit.id] ?? false}
 						onToggle={() => toggle(habit)}
-						onEdit={() => setEditing(habit)}
+						onEdit={() => {
+							if (goals) setEditing(habit);
+						}}
 					/>
 				))}
 			</div>
@@ -114,7 +121,7 @@ export function HabitsGroup({ habits, streaks, goals }: HabitsGroupProps) {
 				onOpenChange={(open) => {
 					if (!open) setEditing(null);
 				}}
-				goals={goals}
+				goals={goals ?? []}
 				habitToEdit={editing}
 			/>
 		</section>
