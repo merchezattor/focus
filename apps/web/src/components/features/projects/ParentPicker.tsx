@@ -27,13 +27,7 @@ export function ParentPicker({
 	editingProjectId,
 }: ParentPickerProps) {
 	const sections = useMemo(
-		() =>
-			buildParentSections({ goals, projects, editingProjectId }).map(
-				(section) =>
-					section.label === "No Parent"
-						? { ...section, hideHeading: true }
-						: section,
-			),
+		() => buildParentSections({ goals, projects, editingProjectId }),
 		[goals, projects, editingProjectId],
 	);
 

@@ -83,6 +83,7 @@ export function buildParentSections({
 			? [
 					{
 						label: "No Parent",
+						hideHeading: true,
 						options: [{ value: "none", label: "No Parent" }],
 					},
 				]

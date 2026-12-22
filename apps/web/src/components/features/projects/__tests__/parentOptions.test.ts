@@ -53,6 +53,20 @@ describe("buildParentSections", () => {
 		]);
 	});
 
+	it("marks only the No Parent section to render without a heading", () => {
+		const sections = buildParentSections({
+			goals: [createGoal({ id: "g1", name: "Goal" })],
+			projects: [
+				createProject({ id: "w", name: "Working one", status: "working" }),
+				createProject({ id: "grp", name: "A group", kind: "group" }),
+			],
+		});
+
+		expect(sections.filter((s) => s.hideHeading).map((s) => s.label)).toEqual([
+			"No Parent",
+		]);
+	});
+
 	it("leaves out No Parent when asked, keeping the other sections and their order", () => {
 		const sections = buildParentSections({
 			includeNoParent: false,

@@ -17,7 +17,7 @@ Parent (`GLOSSARY.md`) cannot carry this. It is a single exclusive slot on a pro
 3. Parent is not touched. No column on `milestones`, `goals` or `projects` changes.
 4. Deleting a Milestone, a Goal or a Project removes only its links, through `ON DELETE cascade` on the link table's foreign keys. Nothing points at `milestone_links`, so no delete can reach the other side. `deleteGoal`, `deleteProject` and `deleteMilestone` need no code for this.
 5. Links are scoped to the signed-in user. Saving a Milestone's links looks up the Milestone, every Goal and every Project by id and owner, and fails with nothing written if one is not the caller's. Reads filter on `milestone_links.user_id`.
-6. Saving a Milestone with links is one transaction. The links sent are the Milestone's whole set; a save that sends none leaves the saved links alone.
+6. Saving a Milestone with links is one transaction. On create, a list left out means none of that kind. On update (PUT), `goalIds` and `projectIds` are handled one by one: a list that is sent replaces that kind of link, an explicit `[]` clears that kind, and a list left out keeps that kind as it is. An update that sends neither list leaves every link alone.
 7. The web "Linked to" field is a multi-select of the Parent picker's grouped, searchable list (ADR 0001) without "No Parent". Each Milestone row shows one chip per linked item.
 8. MCP is left alone. `readMilestones` and the MCP milestone tools do not read or write links; they only gain the delete cascade.
 
