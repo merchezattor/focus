@@ -41,7 +41,7 @@ describe("HabitDialog", () => {
 			await user.type(screen.getByPlaceholderText("Habit title"), "Meditate");
 			expect(create).toBeDisabled(); // emoji still missing
 
-			await user.click(screen.getByRole("button", { name: "🧘" }));
+			await user.click(screen.getByRole("button", { name: "Meditation" }));
 			expect(create).toBeEnabled();
 
 			expect(fetchMock).not.toHaveBeenCalled();
@@ -51,7 +51,7 @@ describe("HabitDialog", () => {
 			const { user } = render(
 				<HabitDialog open={true} onOpenChange={vi.fn()} goals={goals} />,
 			);
-			await user.click(screen.getByRole("button", { name: "🧘" }));
+			await user.click(screen.getByRole("button", { name: "Meditation" }));
 			expect(
 				screen.getByRole("button", { name: "Create Habit" }),
 			).toBeDisabled();
@@ -63,7 +63,7 @@ describe("HabitDialog", () => {
 				<HabitDialog open={true} onOpenChange={vi.fn()} goals={goals} />,
 			);
 			await user.type(screen.getByPlaceholderText("Habit title"), "   ");
-			await user.click(screen.getByRole("button", { name: "🧘" }));
+			await user.click(screen.getByRole("button", { name: "Meditation" }));
 			expect(
 				screen.getByRole("button", { name: "Create Habit" }),
 			).toBeDisabled();
@@ -81,7 +81,7 @@ describe("HabitDialog", () => {
 				screen.getByPlaceholderText("Description (optional)"),
 				"10 minutes",
 			);
-			await user.click(screen.getByRole("button", { name: "🧘" }));
+			await user.click(screen.getByRole("button", { name: "Meditation" }));
 			await user.click(screen.getByRole("combobox", { name: /goal/i }));
 			await user.click(screen.getByRole("option", { name: "Be healthy" }));
 			await user.click(screen.getByRole("button", { name: "Create Habit" }));
@@ -96,6 +96,46 @@ describe("HabitDialog", () => {
 				goalId: "goal-1",
 			});
 			await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+		});
+
+		it("creates a Habit with the Japan flag", async () => {
+			const fetchMock = stubFetch();
+			const { user } = render(
+				<HabitDialog open={true} onOpenChange={vi.fn()} goals={goals} />,
+			);
+			await user.type(screen.getByPlaceholderText("Habit title"), "Japanese");
+			await user.click(screen.getByRole("button", { name: "Japan flag" }));
+			await user.click(screen.getByRole("button", { name: "Create Habit" }));
+
+			await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+			expect(lastBody(fetchMock)).toEqual({ title: "Japanese", emoji: "🇯🇵" });
+		});
+
+		it("scrolls the emoji inside a bounded height", () => {
+			render(<HabitDialog open={true} onOpenChange={vi.fn()} goals={goals} />);
+			const picker = screen.getByTestId("emoji-picker");
+			expect(picker).toHaveClass("overflow-y-auto");
+			expect(picker.className).toMatch(/(^|\s)max-h-\S+/);
+		});
+
+		it("keeps Cancel and Create outside the scrolling fields, in a dialog no taller than the screen", () => {
+			render(<HabitDialog open={true} onOpenChange={vi.fn()} goals={goals} />);
+			const actions = screen.getByTestId("habit-dialog-actions");
+			expect(actions).toContainElement(
+				screen.getByRole("button", { name: "Cancel" }),
+			);
+			expect(actions).toContainElement(
+				screen.getByRole("button", { name: "Create Habit" }),
+			);
+
+			const fields = screen.getByTestId("habit-dialog-fields");
+			expect(fields).toHaveClass("overflow-y-auto");
+			expect(fields).toContainElement(screen.getByTestId("emoji-picker"));
+			expect(fields).not.toContainElement(actions);
+
+			expect(screen.getByRole("dialog")).toHaveClass(
+				"max-h-[calc(100dvh-2rem)]",
+			);
 		});
 
 		it("has no status field: a new Habit starts Working", () => {
@@ -130,10 +170,9 @@ describe("HabitDialog", () => {
 			).toBeInTheDocument();
 			expect(screen.getByDisplayValue("Meditate")).toBeInTheDocument();
 			expect(screen.getByDisplayValue("10 minutes")).toBeInTheDocument();
-			expect(screen.getByRole("button", { name: "🧘" })).toHaveAttribute(
-				"aria-pressed",
-				"true",
-			);
+			expect(
+				screen.getByRole("button", { name: "Meditation" }),
+			).toHaveAttribute("aria-pressed", "true");
 			expect(screen.getByRole("combobox", { name: /goal/i })).toHaveTextContent(
 				"Be healthy",
 			);
@@ -156,7 +195,7 @@ describe("HabitDialog", () => {
 			await user.clear(title);
 			await user.type(title, "Read");
 			await user.clear(screen.getByDisplayValue("10 minutes"));
-			await user.click(screen.getByRole("button", { name: "📚" }));
+			await user.click(screen.getByRole("button", { name: "Books" }));
 			await user.click(screen.getByRole("button", { name: "Save" }));
 
 			await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -166,6 +205,70 @@ describe("HabitDialog", () => {
 				title: "Read",
 				emoji: "📚",
 				description: null,
+			});
+		});
+
+		describe("a Habit whose emoji is not in the list", () => {
+			const unlisted = { ...habit, emoji: "🦄" };
+
+			it("shows that emoji as the selected Current tile", () => {
+				render(
+					<HabitDialog
+						open={true}
+						onOpenChange={vi.fn()}
+						goals={goals}
+						habitToEdit={unlisted}
+					/>,
+				);
+				const tile = screen.getByRole("button", { name: "Current emoji 🦄" });
+				expect(tile).toHaveAttribute("aria-pressed", "true");
+				const pressed = screen
+					.getAllByRole("button")
+					.filter((b) => b.getAttribute("aria-pressed") === "true");
+				expect(pressed).toEqual([tile]);
+			});
+
+			it("keeps that emoji when saved without picking another", async () => {
+				const fetchMock = stubFetch();
+				const { user } = render(
+					<HabitDialog
+						open={true}
+						onOpenChange={vi.fn()}
+						goals={goals}
+						habitToEdit={unlisted}
+					/>,
+				);
+				await user.type(screen.getByDisplayValue("Meditate"), "!");
+				await user.click(screen.getByRole("button", { name: "Save" }));
+
+				await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+				expect(lastBody(fetchMock)).toEqual({
+					id: "habit-1",
+					title: "Meditate!",
+				});
+			});
+
+			it("keeps the Current tile after another emoji is picked, so it can be picked back", async () => {
+				const fetchMock = stubFetch();
+				const onOpenChange = vi.fn();
+				const { user } = render(
+					<HabitDialog
+						open={true}
+						onOpenChange={onOpenChange}
+						goals={goals}
+						habitToEdit={unlisted}
+					/>,
+				);
+				await user.click(screen.getByRole("button", { name: "Books" }));
+				const tile = screen.getByRole("button", { name: "Current emoji 🦄" });
+				expect(tile).toHaveAttribute("aria-pressed", "false");
+
+				await user.click(tile);
+				expect(tile).toHaveAttribute("aria-pressed", "true");
+				await user.click(screen.getByRole("button", { name: "Save" }));
+				// Back on the saved emoji, nothing changed, so nothing is sent.
+				await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+				expect(fetchMock).not.toHaveBeenCalled();
 			});
 		});
 

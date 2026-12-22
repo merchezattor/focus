@@ -132,6 +132,14 @@ describe("HabitsGroup", () => {
 			expect(within(meditate).getByText("Meditate")).toBeInTheDocument();
 		});
 
+		it("shows a flag emoji on its row", () => {
+			renderGroup({
+				habits: [createHabit({ id: "h9", title: "Japanese", emoji: "🇯🇵" })],
+				streaks: {},
+			});
+			expect(row("Japanese")).toHaveTextContent("🇯🇵");
+		});
+
 		it("shows the description on one muted line that is cut when long", () => {
 			renderGroup();
 			const description = within(row("Read")).getByTestId("habit-description");
