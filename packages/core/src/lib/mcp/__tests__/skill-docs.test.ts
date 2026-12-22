@@ -38,6 +38,10 @@ describe("the Focus skill's tool reference", () => {
 		expect(update).toMatch(/\[\]/);
 		expect(update).toMatch(/omitted/i);
 		expect(update).toMatch(/unchanged/i);
+		// The handler sends the saved link lists back; the Returns line says so.
+		const returns = update.split("\n").find((l) => l.startsWith("**Returns**"));
+		expect(returns).toContain("goalIds?");
+		expect(returns).toContain("projectIds?");
 
 		const rule = toolReference.slice(
 			toolReference.indexOf("### Milestone Tools"),

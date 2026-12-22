@@ -43,7 +43,12 @@ function linksFrom(
 	if (args.goalIds === undefined && args.projectIds === undefined) {
 		return undefined;
 	}
-	return { goalIds: args.goalIds, projectIds: args.projectIds };
+	// A Milestone links to an item once, so the lists are what gets saved and
+	// what the response reports: an id sent twice is one link.
+	return {
+		goalIds: args.goalIds && [...new Set(args.goalIds)],
+		projectIds: args.projectIds && [...new Set(args.projectIds)],
+	};
 }
 
 function errorResponse(action: string, error: unknown): MCPResponse {
@@ -123,7 +128,7 @@ export const focusListMilestones: MCPToolHandler<
 		);
 		// Each id comes with its name so the agent needs no further lookup. An id
 		// with no row (deleted a moment ago) is skipped, as the web does.
-		const named = (ids: string[], names: Map<string, string>) =>
+		const nameAndSortLinks = (ids: string[], names: Map<string, string>) =>
 			ids
 				.flatMap((id) => {
 					const name = names.get(id);
@@ -132,8 +137,11 @@ export const focusListMilestones: MCPToolHandler<
 				.sort((a, b) => a.name.localeCompare(b.name));
 		const data = milestones.map((milestone) => ({
 			...milestone,
-			goals: named(links[milestone.id]?.goalIds ?? [], goalNames),
-			projects: named(links[milestone.id]?.projectIds ?? [], projectNames),
+			goals: nameAndSortLinks(links[milestone.id]?.goalIds ?? [], goalNames),
+			projects: nameAndSortLinks(
+				links[milestone.id]?.projectIds ?? [],
+				projectNames,
+			),
 		}));
 		return {
 			content: [
@@ -162,12 +170,14 @@ export const focusCreateMilestone: MCPToolHandler<
 			updatedAt: now,
 		};
 
+		const links = linksFrom(args);
+
 		await createMilestone(
 			milestone,
 			context.user.id,
 			context.actorType,
 			context.tokenName,
-			linksFrom(args),
+			links,
 		);
 
 		return {
@@ -178,8 +188,8 @@ export const focusCreateMilestone: MCPToolHandler<
 						success: true,
 						data: {
 							...milestone,
-							goalIds: args.goalIds ?? [],
-							projectIds: args.projectIds ?? [],
+							goalIds: links?.goalIds ?? [],
+							projectIds: links?.projectIds ?? [],
 						},
 					}),
 				},

@@ -188,7 +188,7 @@ Update milestone by ID. Partial update.
 | `goalIds` | `string[]` | No | Replaces all Goal links. `[]` clears them. Omitted leaves them unchanged |
 | `projectIds` | `string[]` | No | Replaces all Project/Group links. `[]` clears them. Omitted leaves them unchanged |
 
-**Returns**: `{ success: true, data: { id, ...updates } }`
+**Returns**: `{ success: true, data: { id, ...updates, goalIds?, projectIds? } }`. `goalIds` and `projectIds` are present only if you sent them, as saved: an id sent twice comes back once.
 
 #### `focus_delete_milestone`
 Delete milestone by ID. Its links go with it; the Goals and Projects stay.

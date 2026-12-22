@@ -186,6 +186,27 @@ describe("MCP Milestone Tools", () => {
 		});
 	});
 
+	it("reports an id sent twice once when it creates a Milestone with links", async () => {
+		const result = await focusCreateMilestone(
+			{
+				title: "Move to Japan",
+				targetDate: "2026-09-01T00:00:00.000Z",
+				goalIds: [GOAL_A, GOAL_A],
+				projectIds: [PROJECT_A, GROUP_A, PROJECT_A],
+			},
+			mockContext,
+		);
+
+		expect(parse(result).data).toMatchObject({
+			goalIds: [GOAL_A],
+			projectIds: [PROJECT_A, GROUP_A],
+		});
+		expect(mockCreateMilestone.mock.calls[0]?.[4]).toEqual({
+			goalIds: [GOAL_A],
+			projectIds: [PROJECT_A, GROUP_A],
+		});
+	});
+
 	it("creates a Milestone without links when neither list is given", async () => {
 		const result = await focusCreateMilestone(
 			{ title: "Move to Japan", targetDate: "2026-09-01T00:00:00.000Z" },
@@ -256,6 +277,22 @@ describe("MCP Milestone Tools", () => {
 		expect(links.goalIds).toEqual([GOAL_A, GOAL_B]);
 		expect(links.projectIds).toBeUndefined();
 		expect(parse(result).data).toMatchObject({ goalIds: [GOAL_A, GOAL_B] });
+	});
+
+	it("reports an id sent twice once, and only the lists sent, when it updates links", async () => {
+		const result = await focusUpdateMilestone(
+			{ id: MILESTONE_ID, goalIds: [GOAL_A, GOAL_B, GOAL_A] },
+			mockContext,
+		);
+
+		expect(parse(result).data).toEqual({
+			id: MILESTONE_ID,
+			goalIds: [GOAL_A, GOAL_B],
+		});
+		expect(mockUpdateMilestone.mock.calls[0]?.[5].goalIds).toEqual([
+			GOAL_A,
+			GOAL_B,
+		]);
 	});
 
 	it("replaces only the Project links when only projectIds is given", async () => {
