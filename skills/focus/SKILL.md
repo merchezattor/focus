@@ -23,6 +23,9 @@ When a user asks you to perform an action, identify their intent and immediately
 *   **Projects**
     *   *Intent:* "Find a project ID", "Move a task to a project"
     *   *Read File:* `skills/focus/workflows/projects.md`
+*   **Milestones**
+    *   *Intent:* "What is this Milestone tied to?", "Link this Milestone to my Japan goal", "Create a milestone"
+    *   *Read File:* `skills/focus/workflows/milestones.md`
 *   **Search**
     *   *Intent:* "Search for reports", "Find a specific task by keyword"
     *   *Read File:* `skills/focus/workflows/search.md`
@@ -48,6 +51,8 @@ If you are unsure about exact formatting, check these references:
 - **Never guess UUIDs** — Always fetch IDs from list endpoints first.
 - **Never create tasks without priority** — priority is required.
 - **Never assume the default listing shows everything** — Without `status`, `focus_list_tasks` and `focus_list_inbox` hide `cold` and `archived` tasks. Pass `status: "all"` for every status, or an array of any of `todo`, `in_progress`, `review`, `done`, `cold`, `archived`.
+
+- **Never send only the new id to add a Milestone link** — `goalIds` and `projectIds` replace that kind of link in full. Send the current ids from `focus_list_milestones` plus the new one; `[]` clears; leaving it out changes nothing.
 
 ### Always Do These
 - **Always use filters** — Even simple searches should use the server-side `search` parameter.

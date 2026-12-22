@@ -144,6 +144,62 @@ Delete goal by ID.
 
 **Returns**: `{ success: true, id: string }`
 
+### Milestone Tools
+
+A Milestone is a dated marker. It can be linked to any number of Goals and Projects (a Group counts
+as a Project). Linking never changes a project's Parent.
+
+**The link rule (create and update):** `goalIds` and `projectIds` are independent. A given array
+**replaces** that kind of link in full; an **empty array** clears it; an **omitted** array leaves it
+**unchanged**. To add one link, send the current ids plus the new one. An id that is unknown, or
+belongs to another user, fails with an error and **nothing is saved**.
+
+#### `focus_list_milestones`
+List all milestones. No arguments.
+
+**Returns**: `{ success: true, data: Milestone[] }`. Each Milestone has `goals` and `projects`: the
+linked Goals and Projects/Groups as `{ id, name }`, sorted by name. A Milestone with no links has
+`goals: []` and `projects: []`.
+
+#### `focus_create_milestone`
+Create a new milestone.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `title` | `string` | **Yes** | 1–200 characters |
+| `targetDate` | `string` | **Yes** | ISO 8601 timestamp (a calendar day in the UI) |
+| `description` | `string` | No | Max 1000 characters |
+| `goalIds` | `string[]` | No | Goal UUIDs to link. Omitted or `[]` links no Goal |
+| `projectIds` | `string[]` | No | Project or Group UUIDs to link. Omitted or `[]` links no Project |
+
+**Returns**: `{ success: true, data: Milestone & { goalIds, projectIds } }`. `goalIds` and `projectIds` are the links as saved: an id sent twice comes back once, and an omitted list comes back as `[]`.
+
+#### `focus_update_milestone`
+Update milestone by ID. Partial update.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `id` | `string` | **Yes** | Milestone UUID |
+| `title` | `string` | No | 1–200 characters |
+| `targetDate` | `string` | No | ISO 8601 timestamp |
+| `description` | `string` | No | Max 1000 characters |
+| `goalIds` | `string[]` | No | Replaces all Goal links. `[]` clears them. Omitted leaves them unchanged |
+| `projectIds` | `string[]` | No | Replaces all Project/Group links. `[]` clears them. Omitted leaves them unchanged |
+
+**Returns**: `{ success: true, data: { id, ...updates, goalIds?, projectIds? } }`. `goalIds` and `projectIds` are present only if you sent them, as saved: an id sent twice comes back once.
+
+#### `focus_delete_milestone`
+Delete milestone by ID. Its links go with it; the Goals and Projects stay.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `id` | `string` | **Yes** | Milestone UUID |
+
+**Returns**: `{ success: true, id: string }`
+
 ### Activity Tools
 
 #### `focus_list_actions`
@@ -153,7 +209,7 @@ List activity log entries.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `actorType` | `string` | No | `"user"` or `"agent"` |
-| `entityType` | `string` | No | `"task"`, `"project"`, or `"goal"` |
+| `entityType` | `string` | No | `"task"`, `"project"`, `"goal"`, `"milestone"`, or `"habit"` |
 | `entityId` | `string` | No | Specific entity UUID |
 | `limit` | `number` | No | 1–100 (default: 50) |
 

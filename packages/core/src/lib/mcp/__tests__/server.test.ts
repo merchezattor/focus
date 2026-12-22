@@ -48,6 +48,41 @@ describe("the MCP server", () => {
 		expect(required("focus_list_check_ins")).toEqual(["from", "to"]);
 	});
 
+	it("offers goalIds and projectIds as optional UUID arrays on focus_create_milestone and focus_update_milestone", async () => {
+		const client = await connect();
+		const { tools } = await client.listTools();
+
+		for (const name of ["focus_create_milestone", "focus_update_milestone"]) {
+			const tool = tools.find((t) => t.name === name);
+			expect(tool, `${name} is registered`).toBeDefined();
+			const properties = tool?.inputSchema.properties as Record<
+				string,
+				{ type?: string; items?: { type?: string; format?: string } }
+			>;
+			for (const field of ["goalIds", "projectIds"]) {
+				expect(properties[field]?.type, `${name}.${field}`).toBe("array");
+				expect(properties[field]?.items).toMatchObject({
+					type: "string",
+					format: "uuid",
+				});
+				expect(tool?.inputSchema.required ?? []).not.toContain(field);
+			}
+		}
+	});
+
+	it("refuses a Milestone link id that is not a UUID before any handler runs", async () => {
+		const client = await connect();
+		const result = await client.callTool({
+			name: "focus_update_milestone",
+			arguments: {
+				id: "11111111-1111-4111-8111-111111111111",
+				goalIds: ["japan"],
+			},
+		});
+		expect(result.isError).toBe(true);
+		expect(JSON.stringify(result.content)).toContain("goalIds");
+	});
+
 	it("refuses a Check-in without a date before any handler runs", async () => {
 		const client = await connect();
 		const result = await client.callTool({

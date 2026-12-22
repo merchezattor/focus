@@ -399,7 +399,8 @@ export async function readMilestones(userId: string): Promise<Milestone[]> {
 }
 
 // With links, the Milestone write and its links are one transaction: a rejected
-// link leaves no half-made Milestone. Without, it is the plain write MCP uses.
+// link leaves no half-made Milestone. Without, it is the plain write, no
+// transaction (MCP sends no links unless the agent gives goalIds or projectIds).
 async function withLinks<T>(
 	milestoneId: string,
 	userId: string,
