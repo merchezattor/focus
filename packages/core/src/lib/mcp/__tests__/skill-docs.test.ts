@@ -43,6 +43,13 @@ describe("the Focus skill's tool reference", () => {
 		expect(returns).toContain("goalIds?");
 		expect(returns).toContain("projectIds?");
 
+		const createReturns = sectionOf("focus_create_milestone")
+			.split("\n")
+			.find((l) => l.startsWith("**Returns**"));
+		expect(createReturns).toContain("as saved");
+		expect(createReturns).toMatch(/sent twice comes back once/);
+		expect(createReturns).toContain("omitted list comes back as `[]`");
+
 		const rule = toolReference.slice(
 			toolReference.indexOf("### Milestone Tools"),
 		);

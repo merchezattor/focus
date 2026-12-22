@@ -173,7 +173,7 @@ Create a new milestone.
 | `goalIds` | `string[]` | No | Goal UUIDs to link. Omitted or `[]` links no Goal |
 | `projectIds` | `string[]` | No | Project or Group UUIDs to link. Omitted or `[]` links no Project |
 
-**Returns**: `{ success: true, data: Milestone & { goalIds, projectIds } }`
+**Returns**: `{ success: true, data: Milestone & { goalIds, projectIds } }`. `goalIds` and `projectIds` are the links as saved: an id sent twice comes back once, and an omitted list comes back as `[]`.
 
 #### `focus_update_milestone`
 Update milestone by ID. Partial update.
