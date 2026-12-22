@@ -10,31 +10,29 @@ import {
 	useEdgesState,
 	useNodesState,
 } from "@xyflow/react";
-import { Flag, Snowflake } from "lucide-react";
+import { format } from "date-fns";
+import { Flag, Milestone as MilestoneIcon, Snowflake } from "lucide-react";
 import { useMemo } from "react";
 
 import { PRIORITY_COLORS as PRIORITY_COLOR_MAP } from "@/lib/priority-colors";
 
 const PRIORITY_COLORS: Record<string, string> = PRIORITY_COLOR_MAP;
 
-// Using require() instead of import because @dagrejs/dagre's ESM bundle
-// contains a dynamic require shim that Turbopack rejects.
-// require() resolves to the CJS build which works correctly.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const dagre = require("@dagrejs/dagre");
 import "@xyflow/react/dist/style.css";
-import type { Goal, Project, Task } from "@/types";
+import type { Goal, MilestoneWithLinks, Project, Task } from "@/types";
+import { buildMap, type MapNodeType, mapNodeSize } from "./buildMap";
 
 interface MapClientProps {
 	initialProjects: Project[];
 	initialTasks: Task[];
 	initialGoals: Goal[];
+	initialMilestones: MilestoneWithLinks[];
 }
 
-const nodeWidth = 200;
-const nodeHeight = 50;
-const summaryNodeWidth = 180;
-const summaryNodeHeight = 120;
+const nodeWidth = mapNodeSize("goal-node").width;
+const summaryNodeWidth = mapNodeSize("task-summary").width;
+// The same box dagre laid the node out in, so a Milestone cannot grow into a neighbour.
+const milestoneNodeSize = mapNodeSize("milestone-node");
 
 const TaskSummaryNode = ({ data }: NodeProps) => {
 	const counts = data.counts as Record<string, number>;
@@ -131,173 +129,55 @@ const ProjectNode = ({ data }: NodeProps) => {
 	);
 };
 
+// An amber pill, unlike the white rectangles of Goals and Projects. It only
+// takes arrows in: a Milestone is where work leads, so it has no source handle.
+const MilestoneNode = ({ data }: NodeProps) => {
+	return (
+		<div
+			className="flex flex-col justify-center gap-0.5 rounded-full border-2 border-amber-500 bg-amber-50 px-4 text-center text-amber-950 shadow-md dark:bg-amber-950 dark:text-amber-50"
+			style={milestoneNodeSize}
+		>
+			<Handle
+				type="target"
+				position={Position.Top}
+				style={{ visibility: "hidden" }}
+			/>
+			<div className="flex items-center justify-center gap-1.5 text-sm font-bold">
+				<MilestoneIcon className="h-4 w-4 shrink-0" />
+				<span className="truncate">{data.label as React.ReactNode}</span>
+			</div>
+			<div className="truncate text-xs text-amber-800 dark:text-amber-200">
+				{format(new Date(data.targetDate as string), "MMM d, yyyy")} ·{" "}
+				{data.daysLeftLabel as string}
+			</div>
+		</div>
+	);
+};
+
 const nodeTypes = {
 	"task-summary": TaskSummaryNode,
 	"goal-node": GoalNode,
 	"project-node": ProjectNode,
-};
-
-function getLayoutedElements(nodes: any[], edges: any[], direction = "TB") {
-	const dagreGraph = new dagre.graphlib.Graph();
-	dagreGraph.setDefaultEdgeLabel(() => ({}));
-
-	const isHorizontal = direction === "LR";
-	dagreGraph.setGraph({
-		rankdir: direction,
-		nodesep: 150,
-		ranksep: 100,
-	});
-
-	nodes.forEach((node) => {
-		const width = node.type === "task-summary" ? summaryNodeWidth : nodeWidth;
-		const height =
-			node.type === "task-summary" ? summaryNodeHeight : nodeHeight;
-		dagreGraph.setNode(node.id, { width, height });
-	});
-
-	edges.forEach((edge) => {
-		dagreGraph.setEdge(edge.source, edge.target);
-	});
-
-	dagre.layout(dagreGraph);
-
-	const newNodes = nodes.map((node) => {
-		const nodeWithPosition = dagreGraph.node(node.id);
-		const width = node.type === "task-summary" ? summaryNodeWidth : nodeWidth;
-		const height =
-			node.type === "task-summary" ? summaryNodeHeight : nodeHeight;
-
-		return {
-			...node,
-			targetPosition: isHorizontal ? Position.Left : Position.Top,
-			sourcePosition: isHorizontal ? Position.Right : Position.Bottom,
-			position: {
-				x: nodeWithPosition.x - width / 2,
-				y: nodeWithPosition.y - height / 2,
-			},
-		};
-	});
-
-	return { nodes: newNodes, edges };
-}
+	"milestone-node": MilestoneNode,
+} satisfies Record<MapNodeType, unknown>;
 
 export function MapClient({
 	initialProjects,
 	initialTasks,
 	initialGoals,
+	initialMilestones,
 }: MapClientProps) {
-	const { nodes: initialLayoutNodes, edges: initialLayoutEdges } =
-		useMemo(() => {
-			const nodes = [];
-			const edges = [];
-
-			for (const goal of initialGoals) {
-				nodes.push({
-					id: `goal-${goal.id}`,
-					type: "goal-node",
-					data: { label: goal.name, color: goal.color },
-				});
-			}
-
-			const allProjects = initialProjects.filter(
-				(p) => p.status !== "archived" && p.status !== "complete",
-			);
-
-			for (const project of allProjects) {
-				const nodeId = `proj-${project.id}`;
-				const isWorking = project.status === "working";
-				const isFrozen = project.status === "frozen";
-
-				const label = project.name;
-
-				let className = "border rounded-md p-2.5 font-bold text-center";
-				if (isWorking) {
-					className +=
-						" bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100";
-				} else if (isFrozen) {
-					className +=
-						" bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-800";
-				} else {
-					className +=
-						" bg-gray-100 dark:bg-zinc-800 text-gray-500 dark:text-gray-400 border-gray-300 dark:border-zinc-700";
-				}
-
-				nodes.push({
-					id: nodeId,
-					type: "project-node",
-					data: {
-						label,
-						className,
-						priority: project.priority,
-						isFrozen,
-						borderColor: isWorking ? project.color || "#777" : undefined,
-						opacity: isWorking ? 1 : isFrozen ? 0.9 : 0.6,
-					},
-				});
-
-				if (project.goalId) {
-					edges.push({
-						id: `e-goal-${project.goalId}-proj-${project.id}`,
-						source: `goal-${project.goalId}`,
-						target: nodeId,
-						animated: true,
-						style: { stroke: "#999", strokeWidth: 2 },
-					});
-				} else if (project.parentProjectId) {
-					edges.push({
-						id: `e-parent-${project.parentProjectId}-proj-${project.id}`,
-						source: `proj-${project.parentProjectId}`,
-						target: nodeId,
-						animated: true,
-						style: { stroke: "#999", strokeWidth: 2 },
-					});
-				}
-			}
-
-			const tasksByProject: Record<string, Record<string, number>> = {};
-
-			for (const task of initialTasks) {
-				if (!task.projectId) continue;
-
-				if (!tasksByProject[task.projectId]) {
-					tasksByProject[task.projectId] = { p1: 0, p2: 0, p3: 0, p4: 0 };
-				}
-
-				const p = task.priority || "p4";
-				if (tasksByProject[task.projectId][p] !== undefined) {
-					tasksByProject[task.projectId][p]++;
-				} else {
-					tasksByProject[task.projectId].p4++;
-				}
-			}
-
-			for (const [projectId, counts] of Object.entries(tasksByProject)) {
-				const associatedProject = allProjects.find((p) => p.id === projectId);
-				if (!associatedProject || associatedProject.status !== "working") {
-					continue;
-				}
-
-				const nodeId = `summary-${projectId}`;
-				const totalTasks = Object.values(counts).reduce((a, b) => a + b, 0);
-				if (totalTasks === 0) continue;
-
-				nodes.push({
-					id: nodeId,
-					type: "task-summary",
-					data: { counts },
-				});
-
-				edges.push({
-					id: `e-proj-${projectId}-summary`,
-					source: `proj-${projectId}`,
-					target: nodeId,
-					animated: true,
-					style: { stroke: "#e5e7eb", strokeWidth: 1, strokeDasharray: "5,5" },
-				});
-			}
-
-			return getLayoutedElements(nodes, edges, "TB");
-		}, [initialProjects, initialTasks, initialGoals]);
+	const { nodes: initialLayoutNodes, edges: initialLayoutEdges } = useMemo(
+		() =>
+			buildMap({
+				goals: initialGoals,
+				projects: initialProjects,
+				tasks: initialTasks,
+				milestones: initialMilestones,
+				today: new Date(),
+			}),
+		[initialProjects, initialTasks, initialGoals, initialMilestones],
+	);
 
 	const [nodes, _setNodes, onNodesChange] = useNodesState(initialLayoutNodes);
 	const [edges, _setEdges, onEdgesChange] = useEdgesState(initialLayoutEdges);

@@ -90,6 +90,7 @@ describe("MapClient", () => {
 				initialProjects={projects}
 				initialTasks={tasks}
 				initialGoals={goals}
+				initialMilestones={[]}
 			/>,
 		);
 
