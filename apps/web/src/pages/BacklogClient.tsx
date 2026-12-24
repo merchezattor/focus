@@ -1,64 +1,64 @@
 "use client";
 
-import { useAtomValue } from "jotai";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { startOfDay } from "date-fns";
+import { useEffect, useMemo, useState } from "react";
 import { BacklogTable } from "@/components/features/tasks/BacklogTable";
 import { EditTaskDialog } from "@/components/features/tasks/EditTaskDialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { refreshBacklogAtom } from "@/lib/atoms";
+import {
+	applyTaskPatch,
+	restoreTaskFields,
+	type TaskPatch,
+	type TaskRowChange,
+} from "@/lib/task-list-cache";
+import {
+	invalidateTaskViews,
+	useTaskRowMutation,
+} from "@/lib/task-row-mutations";
 import type { Project, Task } from "@/types";
 
 interface BacklogClientProps {
-	initialTasks: Task[];
-	initialProjects: Project[];
+	/** The Backlog query's tasks: the table always shows what the cache holds. */
+	tasks: Task[];
+	projects: Project[];
 }
 
-export function BacklogClient({
-	initialTasks,
-	initialProjects,
-}: BacklogClientProps) {
+export function BacklogClient({ tasks, projects }: BacklogClientProps) {
+	const queryClient = useQueryClient();
 	const [hasMounted, setHasMounted] = useState(false);
-	const [tasks, setTasks] = useState<Task[]>(initialTasks);
-	const [projects, setProjects] = useState<Project[]>(initialProjects);
+	// The task as the open Edit dialog knows it. It stays when a save takes the
+	// row out of the Backlog, so the dialog does not close under the user.
 	const [editingTask, setEditingTask] = useState<Task | null>(null);
-	const refreshTrigger = useAtomValue(refreshBacklogAtom);
+	const { mutate } = useTaskRowMutation();
 
 	useEffect(() => {
 		setHasMounted(true);
 	}, []);
 
-	const fetchData = useCallback(async () => {
-		try {
-			const [tasksRes, projectsRes] = await Promise.all([
-				fetch("/api/tasks?status=cold"),
-				fetch("/api/projects"),
-			]);
+	const change = (task: Task, change: TaskRowChange, failure: string) =>
+		mutate({ task, change, list: "cold", failure });
+	const update = (task: Task, patch: TaskPatch, failure: string) =>
+		change(task, { kind: "update", patch }, failure);
 
-			if (!tasksRes.ok || !projectsRes.ok)
-				throw new Error("Failed to fetch data");
-
-			const tasksData = await tasksRes.json();
-			const projectsData = await projectsRes.json();
-
-			setTasks(tasksData.tasks);
-			setProjects(projectsData.projects);
-		} catch (err) {
-			console.error("Failed to refresh backlog data:", err);
-		}
-	}, []);
-
-	useEffect(() => {
-		if (refreshTrigger > 0) {
-			fetchData();
-		}
-	}, [refreshTrigger, fetchData]);
-
-	const handleEdit = (task: Task) => {
-		setEditingTask(task);
-	};
-
-	const handleTaskUpdated = () => {
-		fetchData();
+	const handleSave = (patch: TaskPatch) => {
+		const task = editingTask;
+		if (!task) return;
+		// The dialog compares the next edit with this task, so it takes the change
+		// too, and gives it back when the save fails.
+		setEditingTask(applyTaskPatch(task, patch));
+		mutate({
+			task,
+			change: { kind: "update", patch },
+			list: "cold",
+			failure: "Failed to save task",
+			onRollback: () =>
+				setEditingTask((current) =>
+					current?.id === task.id
+						? restoreTaskFields(current, task, patch)
+						: current,
+				),
+		});
 	};
 
 	const projectsMap = useMemo(
@@ -72,8 +72,23 @@ export function BacklogClient({
 				<BacklogTable
 					tasks={tasks}
 					projects={projectsMap}
-					onEdit={handleEdit}
-					onTaskUpdated={handleTaskUpdated}
+					onEdit={setEditingTask}
+					onStartWork={(task) =>
+						update(task, { status: "todo" }, "Failed to move task to work")
+					}
+					onPlanForToday={(task) =>
+						update(
+							task,
+							{ planDate: startOfDay(new Date()).toISOString() },
+							"Failed to plan task for today",
+						)
+					}
+					onArchive={(task) =>
+						update(task, { status: "archived" }, "Failed to archive task")
+					}
+					onDelete={(task) =>
+						change(task, { kind: "delete" }, "Failed to delete task")
+					}
 				/>
 			) : (
 				<div className="rounded-lg border">
@@ -108,7 +123,10 @@ export function BacklogClient({
 				<EditTaskDialog
 					task={editingTask}
 					projects={projects}
-					onTaskUpdated={handleTaskUpdated}
+					onSave={handleSave}
+					// The dialog's own buttons (Complete, Backlog, Archive, Delete,
+					// comments) still send their own request, then refresh.
+					onTaskUpdated={() => void invalidateTaskViews(queryClient)}
 					open={true}
 					onOpenChange={(open) => !open && setEditingTask(null)}
 					trigger={null}

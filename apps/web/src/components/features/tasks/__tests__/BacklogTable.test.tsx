@@ -57,7 +57,10 @@ const defaultProps = {
 	tasks: mockTasks,
 	projects: mockProjects,
 	onEdit: vi.fn(),
-	onTaskUpdated: vi.fn(),
+	onStartWork: vi.fn(),
+	onPlanForToday: vi.fn(),
+	onArchive: vi.fn(),
+	onDelete: vi.fn(),
 };
 
 describe("BacklogTable", () => {
@@ -148,6 +151,54 @@ describe("BacklogTable", () => {
 			await user.click(screen.getByText("Delete"));
 
 			expect(screen.getByText("Delete Task")).toBeInTheDocument();
+		});
+
+		it("closes the delete confirmation and calls onDelete with the task as soon as Delete is confirmed", async () => {
+			const user = userEvent.setup();
+			const onDelete = vi.fn();
+			render(<BacklogTable {...defaultProps} onDelete={onDelete} />);
+
+			await user.click(
+				screen.getByRole("button", {
+					name: "Actions for Test Task with Project",
+				}),
+			);
+			await user.click(screen.getByText("Delete"));
+			expect(onDelete).not.toHaveBeenCalled();
+			await user.click(screen.getByRole("button", { name: "Delete" }));
+
+			expect(onDelete).toHaveBeenCalledWith(mockTasks[0]);
+			expect(screen.queryByText("Delete Task")).not.toBeInTheDocument();
+		});
+
+		it("calls onStartWork, onPlanForToday and onArchive with the row's task", async () => {
+			const user = userEvent.setup();
+			const onStartWork = vi.fn();
+			const onPlanForToday = vi.fn();
+			const onArchive = vi.fn();
+			render(
+				<BacklogTable
+					{...defaultProps}
+					onStartWork={onStartWork}
+					onPlanForToday={onPlanForToday}
+					onArchive={onArchive}
+				/>,
+			);
+			const actions = () =>
+				screen.getByRole("button", {
+					name: "Actions for Test Task with Project",
+				});
+
+			await user.click(actions());
+			await user.click(screen.getByText("To work"));
+			await user.click(actions());
+			await user.click(screen.getByText("For Today"));
+			await user.click(actions());
+			await user.click(screen.getByText("Archive"));
+
+			expect(onStartWork).toHaveBeenCalledWith(mockTasks[0]);
+			expect(onPlanForToday).toHaveBeenCalledWith(mockTasks[0]);
+			expect(onArchive).toHaveBeenCalledWith(mockTasks[0]);
 		});
 	});
 

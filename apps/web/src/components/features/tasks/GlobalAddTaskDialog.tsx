@@ -3,13 +3,12 @@
 import { useAtom, useSetAtom } from "jotai";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AddTaskDialog } from "@/components/features/tasks/AddTaskDialog";
-import { isAddTaskOpenAtom, refreshBacklogAtom, tasksAtom } from "@/lib/atoms";
+import { isAddTaskOpenAtom, tasksAtom } from "@/lib/atoms";
 import type { Project } from "@/types";
 
 export function GlobalAddTaskDialog({ projects }: { projects: Project[] }) {
 	const [isOpen, setIsOpen] = useAtom(isAddTaskOpenAtom);
 	const setTasks = useSetAtom(tasksAtom);
-	const triggerRefresh = useSetAtom(refreshBacklogAtom);
 	const router = useRouter();
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
@@ -25,10 +24,8 @@ export function GlobalAddTaskDialog({ projects }: { projects: Project[] }) {
 			defaultProjectId={defaultProjectId}
 			defaultStatus={defaultStatus}
 			onOptimisticAdd={(task) => setTasks((prev) => [task, ...prev])}
-			onTaskCreated={() => {
-				router.refresh();
-				triggerRefresh((prev) => prev + 1);
-			}}
+			// Refreshes every query, so the Backlog table and the counts follow.
+			onTaskCreated={() => router.refresh()}
 			trigger={null}
 		/>
 	);

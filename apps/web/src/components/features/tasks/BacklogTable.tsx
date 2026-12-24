@@ -1,6 +1,6 @@
 "use client";
 
-import { format, startOfDay } from "date-fns";
+import { format } from "date-fns";
 import {
 	Archive,
 	Calendar,
@@ -56,7 +56,10 @@ interface BacklogTableProps {
 	tasks: Task[];
 	projects: Map<string, Project>;
 	onEdit: (task: Task) => void;
-	onTaskUpdated?: () => void;
+	onStartWork: (task: Task) => void;
+	onPlanForToday: (task: Task) => void;
+	onArchive: (task: Task) => void;
+	onDelete: (task: Task) => void;
 }
 
 const priorityOptions = [
@@ -77,7 +80,10 @@ export function BacklogTable({
 	tasks,
 	projects,
 	onEdit,
-	onTaskUpdated,
+	onStartWork,
+	onPlanForToday,
+	onArchive,
+	onDelete,
 }: BacklogTableProps) {
 	const [deleteTask, setDeleteTask] = useState<Task | null>(null);
 	const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -99,72 +105,13 @@ export function BacklogTable({
 		return options;
 	}, [projects, tasks]);
 
-	const handleStartWork = useCallback(
-		async (task: Task) => {
-			try {
-				const res = await fetch(`/api/tasks/${task.id}`, {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ status: "todo" }),
-				});
-				if (!res.ok) throw new Error("Failed to start work");
-				onTaskUpdated?.();
-			} catch (error) {
-				console.error("Failed to start work:", error);
-			}
-		},
-		[onTaskUpdated],
-	);
-
-	const handlePlanForToday = useCallback(
-		async (task: Task) => {
-			try {
-				const today = startOfDay(new Date()).toISOString();
-				const res = await fetch(`/api/tasks/${task.id}`, {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ planDate: today }),
-				});
-				if (!res.ok) throw new Error("Failed to plan for today");
-				onTaskUpdated?.();
-			} catch (error) {
-				console.error("Failed to plan for today:", error);
-			}
-		},
-		[onTaskUpdated],
-	);
-
-	const handleArchive = useCallback(
-		async (task: Task) => {
-			try {
-				const res = await fetch(`/api/tasks/${task.id}`, {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ status: "archived" }),
-				});
-				if (!res.ok) throw new Error("Failed to archive task");
-				onTaskUpdated?.();
-			} catch (error) {
-				console.error("Failed to archive task:", error);
-			}
-		},
-		[onTaskUpdated],
-	);
-
-	const handleDelete = useCallback(async () => {
+	const handleDelete = useCallback(() => {
 		if (!deleteTask) return;
-		try {
-			const res = await fetch(`/api/tasks/${deleteTask.id}`, {
-				method: "DELETE",
-			});
-			if (!res.ok) throw new Error("Failed to delete task");
-			setDeleteDialogOpen(false);
-			setDeleteTask(null);
-			onTaskUpdated?.();
-		} catch (error) {
-			console.error("Failed to delete task:", error);
-		}
-	}, [deleteTask, onTaskUpdated]);
+		// The row goes at once: the dialog closes and the request runs behind it.
+		setDeleteDialogOpen(false);
+		setDeleteTask(null);
+		onDelete(deleteTask);
+	}, [deleteTask, onDelete]);
 
 	const openDeleteDialog = useCallback((task: Task) => {
 		setDeleteTask(task);
@@ -376,7 +323,11 @@ export function BacklogTable({
 						<div className="flex justify-end">
 							<DropdownMenu>
 								<DropdownMenuTrigger asChild>
-									<Button variant="ghost" className="h-8 w-8 p-0">
+									<Button
+										variant="ghost"
+										className="h-8 w-8 p-0"
+										aria-label={`Actions for ${task.title}`}
+									>
 										<MoreHorizontal className="h-4 w-4" />
 									</Button>
 								</DropdownMenuTrigger>
@@ -389,7 +340,7 @@ export function BacklogTable({
 										Edit
 									</DropdownMenuItem>
 									<DropdownMenuItem
-										onClick={() => handleStartWork(task)}
+										onClick={() => onStartWork(task)}
 										disabled={!task.projectId}
 										className="hover:bg-accent hover:text-accent-foreground cursor-pointer"
 									>
@@ -397,14 +348,14 @@ export function BacklogTable({
 										To work
 									</DropdownMenuItem>
 									<DropdownMenuItem
-										onClick={() => handlePlanForToday(task)}
+										onClick={() => onPlanForToday(task)}
 										className="hover:bg-accent hover:text-accent-foreground cursor-pointer"
 									>
 										<Calendar className="mr-2 h-4 w-4" />
 										For Today
 									</DropdownMenuItem>
 									<DropdownMenuItem
-										onClick={() => handleArchive(task)}
+										onClick={() => onArchive(task)}
 										className="hover:bg-accent hover:text-accent-foreground cursor-pointer"
 									>
 										<Archive className="mr-2 h-4 w-4" />
@@ -432,9 +383,9 @@ export function BacklogTable({
 			onEdit,
 			projectOptions,
 			projects,
-			handleStartWork,
-			handlePlanForToday,
-			handleArchive,
+			onStartWork,
+			onPlanForToday,
+			onArchive,
 			openDeleteDialog,
 		],
 	);

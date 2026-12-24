@@ -17,9 +17,12 @@ export interface TaskCounts {
 	projectCounts: Record<string, number>;
 }
 
+/** Every task list (Backlog, Completed, Today, Calendar) shares this prefix. */
+export const TASKS_QUERY_KEY = ["tasks"] as const;
+
 export const tasksQuery = (status?: "cold" | "done") =>
 	queryOptions({
-		queryKey: ["tasks", status ?? "active"],
+		queryKey: [...TASKS_QUERY_KEY, status ?? "active"],
 		queryFn: () =>
 			apiGet<{ tasks: Task[] }>(
 				`/api/tasks${status ? `?status=${status}` : ""}`,
@@ -35,11 +38,13 @@ export const projectsQuery = (all = false) =>
 			).then((d) => d.projects),
 	});
 
+export const PROJECT_STATS_QUERY_KEY = ["projectStats"] as const;
+
 export const projectStatsQuery = (
 	scope: "actionable" | "working" = "actionable",
 ) =>
 	queryOptions({
-		queryKey: ["projectStats", scope],
+		queryKey: [...PROJECT_STATS_QUERY_KEY, scope],
 		queryFn: () =>
 			apiGet<{ stats: ProjectStat[] }>(
 				`/api/projects/stats?scope=${scope}`,
@@ -94,9 +99,11 @@ export const milestonesQuery = () =>
 			),
 	});
 
+export const TASK_COUNTS_QUERY_KEY = ["taskCounts"] as const;
+
 export const taskCountsQuery = () =>
 	queryOptions({
-		queryKey: ["taskCounts"],
+		queryKey: TASK_COUNTS_QUERY_KEY,
 		queryFn: () =>
 			apiGet<{ counts: TaskCounts }>("/api/tasks/counts").then((d) => d.counts),
 	});
