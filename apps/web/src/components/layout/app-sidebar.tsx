@@ -44,8 +44,8 @@ const data = {
 			count: 5,
 		},
 		{
-			title: "Upcoming",
-			url: "/upcoming",
+			title: "Calendar",
+			url: "/calendar",
 			icon: IconCalendar,
 			count: 0,
 		},

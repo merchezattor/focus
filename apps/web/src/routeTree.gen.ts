@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MainRouteImport } from './routes/_main'
 import { Route as MainIndexRouteImport } from './routes/_main/index'
-import { Route as MainUpcomingRouteImport } from './routes/_main/upcoming'
 import { Route as MainTodayRouteImport } from './routes/_main/today'
 import { Route as MainProjectsRouteImport } from './routes/_main/projects'
 import { Route as MainMilestonesRouteImport } from './routes/_main/milestones'
@@ -21,6 +20,7 @@ import { Route as MainHabitsRouteImport } from './routes/_main/habits'
 import { Route as MainGoalsRouteImport } from './routes/_main/goals'
 import { Route as MainEventsRouteImport } from './routes/_main/events'
 import { Route as MainCompletedRouteImport } from './routes/_main/completed'
+import { Route as MainCalendarRouteImport } from './routes/_main/calendar'
 import { Route as MainBacklogRouteImport } from './routes/_main/backlog'
 
 const LoginRoute = LoginRouteImport.update({
@@ -35,11 +35,6 @@ const MainRoute = MainRouteImport.update({
 const MainIndexRoute = MainIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => MainRoute,
-} as any)
-const MainUpcomingRoute = MainUpcomingRouteImport.update({
-  id: '/upcoming',
-  path: '/upcoming',
   getParentRoute: () => MainRoute,
 } as any)
 const MainTodayRoute = MainTodayRouteImport.update({
@@ -82,6 +77,11 @@ const MainCompletedRoute = MainCompletedRouteImport.update({
   path: '/completed',
   getParentRoute: () => MainRoute,
 } as any)
+const MainCalendarRoute = MainCalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
+  getParentRoute: () => MainRoute,
+} as any)
 const MainBacklogRoute = MainBacklogRouteImport.update({
   id: '/backlog',
   path: '/backlog',
@@ -92,6 +92,7 @@ export interface FileRoutesByFullPath {
   '/': typeof MainIndexRoute
   '/login': typeof LoginRoute
   '/backlog': typeof MainBacklogRoute
+  '/calendar': typeof MainCalendarRoute
   '/completed': typeof MainCompletedRoute
   '/events': typeof MainEventsRoute
   '/goals': typeof MainGoalsRoute
@@ -100,11 +101,11 @@ export interface FileRoutesByFullPath {
   '/milestones': typeof MainMilestonesRoute
   '/projects': typeof MainProjectsRoute
   '/today': typeof MainTodayRoute
-  '/upcoming': typeof MainUpcomingRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/backlog': typeof MainBacklogRoute
+  '/calendar': typeof MainCalendarRoute
   '/completed': typeof MainCompletedRoute
   '/events': typeof MainEventsRoute
   '/goals': typeof MainGoalsRoute
@@ -113,7 +114,6 @@ export interface FileRoutesByTo {
   '/milestones': typeof MainMilestonesRoute
   '/projects': typeof MainProjectsRoute
   '/today': typeof MainTodayRoute
-  '/upcoming': typeof MainUpcomingRoute
   '/': typeof MainIndexRoute
 }
 export interface FileRoutesById {
@@ -121,6 +121,7 @@ export interface FileRoutesById {
   '/_main': typeof MainRouteWithChildren
   '/login': typeof LoginRoute
   '/_main/backlog': typeof MainBacklogRoute
+  '/_main/calendar': typeof MainCalendarRoute
   '/_main/completed': typeof MainCompletedRoute
   '/_main/events': typeof MainEventsRoute
   '/_main/goals': typeof MainGoalsRoute
@@ -129,7 +130,6 @@ export interface FileRoutesById {
   '/_main/milestones': typeof MainMilestonesRoute
   '/_main/projects': typeof MainProjectsRoute
   '/_main/today': typeof MainTodayRoute
-  '/_main/upcoming': typeof MainUpcomingRoute
   '/_main/': typeof MainIndexRoute
 }
 export interface FileRouteTypes {
@@ -138,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/backlog'
+    | '/calendar'
     | '/completed'
     | '/events'
     | '/goals'
@@ -146,11 +147,11 @@ export interface FileRouteTypes {
     | '/milestones'
     | '/projects'
     | '/today'
-    | '/upcoming'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
     | '/backlog'
+    | '/calendar'
     | '/completed'
     | '/events'
     | '/goals'
@@ -159,13 +160,13 @@ export interface FileRouteTypes {
     | '/milestones'
     | '/projects'
     | '/today'
-    | '/upcoming'
     | '/'
   id:
     | '__root__'
     | '/_main'
     | '/login'
     | '/_main/backlog'
+    | '/_main/calendar'
     | '/_main/completed'
     | '/_main/events'
     | '/_main/goals'
@@ -174,7 +175,6 @@ export interface FileRouteTypes {
     | '/_main/milestones'
     | '/_main/projects'
     | '/_main/today'
-    | '/_main/upcoming'
     | '/_main/'
   fileRoutesById: FileRoutesById
 }
@@ -204,13 +204,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof MainIndexRouteImport
-      parentRoute: typeof MainRoute
-    }
-    '/_main/upcoming': {
-      id: '/_main/upcoming'
-      path: '/upcoming'
-      fullPath: '/upcoming'
-      preLoaderRoute: typeof MainUpcomingRouteImport
       parentRoute: typeof MainRoute
     }
     '/_main/today': {
@@ -269,6 +262,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MainCompletedRouteImport
       parentRoute: typeof MainRoute
     }
+    '/_main/calendar': {
+      id: '/_main/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof MainCalendarRouteImport
+      parentRoute: typeof MainRoute
+    }
     '/_main/backlog': {
       id: '/_main/backlog'
       path: '/backlog'
@@ -281,6 +281,7 @@ declare module '@tanstack/react-router' {
 
 interface MainRouteChildren {
   MainBacklogRoute: typeof MainBacklogRoute
+  MainCalendarRoute: typeof MainCalendarRoute
   MainCompletedRoute: typeof MainCompletedRoute
   MainEventsRoute: typeof MainEventsRoute
   MainGoalsRoute: typeof MainGoalsRoute
@@ -289,12 +290,12 @@ interface MainRouteChildren {
   MainMilestonesRoute: typeof MainMilestonesRoute
   MainProjectsRoute: typeof MainProjectsRoute
   MainTodayRoute: typeof MainTodayRoute
-  MainUpcomingRoute: typeof MainUpcomingRoute
   MainIndexRoute: typeof MainIndexRoute
 }
 
 const MainRouteChildren: MainRouteChildren = {
   MainBacklogRoute: MainBacklogRoute,
+  MainCalendarRoute: MainCalendarRoute,
   MainCompletedRoute: MainCompletedRoute,
   MainEventsRoute: MainEventsRoute,
   MainGoalsRoute: MainGoalsRoute,
@@ -303,7 +304,6 @@ const MainRouteChildren: MainRouteChildren = {
   MainMilestonesRoute: MainMilestonesRoute,
   MainProjectsRoute: MainProjectsRoute,
   MainTodayRoute: MainTodayRoute,
-  MainUpcomingRoute: MainUpcomingRoute,
   MainIndexRoute: MainIndexRoute,
 }
 
