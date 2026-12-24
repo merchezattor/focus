@@ -57,6 +57,23 @@ describe("AppSidebar", () => {
 		);
 	});
 
+	it("links the Calendar menu item to /calendar with the calendar icon, and has no Upcoming item", () => {
+		renderSidebar(
+			<AppSidebar
+				projects={[]}
+				user={{ name: "Test User", email: "test@example.com" }}
+				counts={{ backlogCount: 0, todayCount: 0, eventsCount: 0 }}
+			/>,
+		);
+
+		const calendar = screen.getByRole("link", { name: "Calendar" });
+		expect(calendar).toHaveAttribute("href", "/calendar");
+		expect(calendar.querySelector("svg.tabler-icon-calendar")).not.toBeNull();
+		expect(
+			screen.queryByRole("link", { name: /upcoming/i }),
+		).not.toBeInTheDocument();
+	});
+
 	it("keeps the Current Projects section and project links", () => {
 		const project = createProject({
 			id: "project-1",

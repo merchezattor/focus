@@ -9,11 +9,11 @@ import {
 	tasksQuery,
 } from "@/lib/queries";
 
-export const Route = createFileRoute("/_main/upcoming")({
-	component: Upcoming,
+export const Route = createFileRoute("/_main/calendar")({
+	component: CalendarPage,
 });
 
-function Upcoming() {
+function CalendarPage() {
 	const tasks = useQuery(tasksQuery());
 	const projects = useQuery(projectsQuery(false));
 	const milestones = useQuery(milestonesQuery());
@@ -22,7 +22,7 @@ function Upcoming() {
 
 	return (
 		<>
-			<SiteHeader pageTitle="Upcoming" />
+			<SiteHeader pageTitle="Calendar" />
 			<div className="flex flex-1 flex-col p-4 md:p-6">
 				{!tasks.data || !projects.data || !milestones.data ? (
 					<div className="p-2">Loading...</div>

@@ -487,7 +487,7 @@ function SettingsGeneral() {
 							<SelectContent>
 								<SelectItem value="today">Today</SelectItem>
 								<SelectItem value="inbox">Inbox</SelectItem>
-								<SelectItem value="upcoming">Upcoming</SelectItem>
+								<SelectItem value="calendar">Calendar</SelectItem>
 							</SelectContent>
 						</Select>
 					</div>
@@ -555,7 +555,7 @@ function SettingsGeneral() {
 							</SelectContent>
 						</Select>
 						<p className="text-[0.8rem] text-muted-foreground">
-							Begin your week on this day in Upcoming and calendar views.
+							Begin your week on this day in Calendar and other calendar views.
 						</p>
 					</div>
 				</div>
