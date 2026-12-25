@@ -59,6 +59,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import type { TaskPatch } from "@/lib/task-list-cache";
 import type { Comment, Project, Task } from "@/types";
 
 const priorities = [
@@ -72,6 +73,13 @@ interface EditTaskDialogProps {
 	task: Task;
 	projects: Project[];
 	onTaskUpdated: () => void;
+	/**
+	 * Takes the changed fields of a save. When it is given, the dialog does not
+	 * send them itself: the owner makes the change (an optimistic one) and
+	 * answers for a failure. Without it, the dialog sends the change, then calls
+	 * `onTaskUpdated`.
+	 */
+	onSave?: (patch: TaskPatch) => void;
 	trigger?: React.ReactNode;
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
@@ -81,6 +89,7 @@ export function EditTaskDialog({
 	task,
 	projects,
 	onTaskUpdated,
+	onSave,
 	trigger,
 	open: controlledOpen,
 	onOpenChange,
@@ -154,8 +163,8 @@ export function EditTaskDialog({
 		} = {},
 	) => {
 		try {
-			// Filter out unchanged values
-			const payload: any = {};
+			// Filter out unchanged values. The selects only offer valid values.
+			const payload: TaskPatch = {};
 			let hasChanges = false;
 
 			if (updates.title !== undefined && updates.title !== task.title) {
@@ -180,11 +189,11 @@ export function EditTaskDialog({
 				updates.priority !== undefined &&
 				updates.priority !== task.priority
 			) {
-				payload.priority = updates.priority;
+				payload.priority = updates.priority as TaskPatch["priority"];
 				hasChanges = true;
 			}
 			if (updates.status !== undefined && updates.status !== task.status) {
-				payload.status = updates.status;
+				payload.status = updates.status as TaskPatch["status"];
 				hasChanges = true;
 			}
 
@@ -221,6 +230,11 @@ export function EditTaskDialog({
 			}
 
 			if (!hasChanges) return;
+
+			if (onSave) {
+				onSave(payload);
+				return;
+			}
 
 			const res = await fetch(`/api/tasks/${task.id}`, {
 				method: "PATCH",
@@ -570,7 +584,10 @@ export function EditTaskDialog({
 										saveChanges({ status: val });
 									}}
 								>
-									<SelectTrigger className="border-none shadow-none hover:bg-muted/50 p-2 h-auto">
+									<SelectTrigger
+										aria-label="Status"
+										className="border-none shadow-none hover:bg-muted/50 p-2 h-auto"
+									>
 										<SelectValue placeholder="Status" />
 									</SelectTrigger>
 									<SelectContent className="z-[100]" position="popper">

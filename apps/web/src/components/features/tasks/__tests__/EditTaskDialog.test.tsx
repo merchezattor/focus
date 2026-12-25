@@ -7,7 +7,7 @@ vi.mock("next-themes", () => ({
 
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createProject, createTask } from "@/test/fixtures";
 import { render } from "@/test/test-utils";
 import { EditTaskDialog } from "../EditTaskDialog";
@@ -270,6 +270,65 @@ describe("EditTaskDialog", () => {
 			expect(
 				screen.getByDisplayValue("Updated description"),
 			).toBeInTheDocument();
+		});
+
+		it("hands a changed field to onSave instead of sending it itself, when onSave is given", async () => {
+			const user = userEvent.setup();
+			const onSave = vi.fn();
+			const onTaskUpdated = vi.fn();
+			const fetchMock = vi.fn();
+			vi.stubGlobal("fetch", fetchMock);
+			onTestFinished(() => {
+				vi.unstubAllGlobals();
+			});
+			render(
+				<EditTaskDialog
+					{...defaultProps}
+					onTaskUpdated={onTaskUpdated}
+					onSave={onSave}
+					open={true}
+				/>,
+			);
+
+			const titleInput = screen.getByDisplayValue("Test Task Title");
+			await user.clear(titleInput);
+			await user.type(titleInput, "Renamed");
+			await user.tab();
+
+			expect(onSave).toHaveBeenCalledWith({ title: "Renamed" });
+			expect(fetchMock).not.toHaveBeenCalled();
+			expect(onTaskUpdated).not.toHaveBeenCalled();
+		});
+
+		it("still sends the change itself when no onSave is given", async () => {
+			const user = userEvent.setup();
+			const onTaskUpdated = vi.fn();
+			const fetchMock = vi.fn(async () => ({ ok: true }));
+			vi.stubGlobal("fetch", fetchMock);
+			onTestFinished(() => {
+				vi.unstubAllGlobals();
+			});
+			render(
+				<EditTaskDialog
+					{...defaultProps}
+					onTaskUpdated={onTaskUpdated}
+					open={true}
+				/>,
+			);
+
+			const titleInput = screen.getByDisplayValue("Test Task Title");
+			await user.clear(titleInput);
+			await user.type(titleInput, "Renamed");
+			await user.tab();
+
+			await waitFor(() => expect(onTaskUpdated).toHaveBeenCalled());
+			expect(fetchMock).toHaveBeenCalledWith(
+				"/api/tasks/task-123",
+				expect.objectContaining({
+					method: "PATCH",
+					body: JSON.stringify({ title: "Renamed" }),
+				}),
+			);
 		});
 	});
 

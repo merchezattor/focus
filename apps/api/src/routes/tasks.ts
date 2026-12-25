@@ -333,7 +333,9 @@ const patchTaskSchema = taskSchema.partial().extend({
 		.transform((val: string | Date | null | undefined) =>
 			typeof val === "string" ? new Date(val) : val,
 		),
-	status: z.enum(["todo", "in_progress", "review", "done", "cold"]).optional(),
+	status: z
+		.enum(["todo", "in_progress", "review", "done", "cold", "archived"])
+		.optional(),
 	comments: z
 		.array(
 			z.object({

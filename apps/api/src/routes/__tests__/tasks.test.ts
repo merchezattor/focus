@@ -79,6 +79,19 @@ describe("Tasks API (Hono)", () => {
 			});
 		});
 
+		it("lists the Cold tasks by asking storage for status cold only, which leaves out an archived task", async () => {
+			h.storage.searchTasks.mockResolvedValueOnce([
+				{ id: "task-1", status: "cold" },
+			]);
+			const res = await app.request("/api/tasks?status=cold");
+			expect(res.status).toBe(200);
+			expect(h.storage.searchTasks).toHaveBeenCalledWith("user-123", {
+				dueDateStr: undefined,
+				lastActionType: undefined,
+				status: ["cold"],
+			});
+		});
+
 		it("filters tasks by projectId", async () => {
 			h.storage.searchTasks.mockResolvedValueOnce([
 				{ id: "task-1", projectId: "project-1" },
@@ -148,6 +161,66 @@ describe("Tasks API (Hono)", () => {
 			});
 			expect(res.status).toBe(200);
 			expect(h.storage.updateTask).toHaveBeenCalled();
+		});
+	});
+
+	describe("PATCH /api/tasks/:id", () => {
+		it("archives a task: status archived is accepted and passed to storage", async () => {
+			h.storage.updateTask.mockResolvedValueOnce(undefined);
+			const res = await app.request("/api/tasks/task-1", {
+				...json({ status: "archived" }),
+				method: "PATCH",
+			});
+			expect(res.status).toBe(200);
+			expect(h.storage.updateTask).toHaveBeenCalledWith(
+				"task-1",
+				expect.objectContaining({ status: "archived" }),
+				"user-123",
+				"user",
+				"web",
+			);
+		});
+
+		it("an archived task leaves the Cold listing: it is there before the PATCH and gone after", async () => {
+			// A small in-memory store behind the mocked storage calls.
+			let stored = [
+				{ id: "task-1", status: "cold", projectId: null },
+				{ id: "task-2", status: "cold", projectId: null },
+			];
+			const coldListing = async (_userId: string, filters: any) =>
+				stored.filter((t) => (filters.status ?? []).includes(t.status));
+			h.storage.searchTasks
+				.mockImplementationOnce(coldListing)
+				.mockImplementationOnce(coldListing);
+			h.storage.updateTask.mockImplementationOnce(
+				async (id: string, patch: { status: string }) => {
+					stored = stored.map((t) =>
+						t.id === id ? { ...t, status: patch.status } : t,
+					);
+				},
+			);
+			const cold = async () =>
+				(
+					(await (await app.request("/api/tasks?status=cold")).json()) as any
+				).tasks.map((t: { id: string }) => t.id);
+
+			expect(await cold()).toEqual(["task-1", "task-2"]);
+			const res = await app.request("/api/tasks/task-1", {
+				...json({ status: "archived" }),
+				method: "PATCH",
+			});
+
+			expect(res.status).toBe(200);
+			expect(await cold()).toEqual(["task-2"]);
+		});
+
+		it("still refuses a status that is not a task status", async () => {
+			const res = await app.request("/api/tasks/task-1", {
+				...json({ status: "paused" }),
+				method: "PATCH",
+			});
+			expect(res.status).toBe(400);
+			expect(h.storage.updateTask).not.toHaveBeenCalled();
 		});
 	});
 

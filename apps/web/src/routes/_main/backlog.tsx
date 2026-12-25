@@ -19,10 +19,7 @@ function Backlog() {
 				{!tasks.data || !projects.data ? (
 					<div className="p-2">Loading backlog...</div>
 				) : (
-					<BacklogClient
-						initialTasks={tasks.data}
-						initialProjects={projects.data}
-					/>
+					<BacklogClient tasks={tasks.data} projects={projects.data} />
 				)}
 			</div>
 		</>

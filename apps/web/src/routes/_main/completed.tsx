@@ -19,10 +19,7 @@ function Completed() {
 				{!tasks.data || !projects.data ? (
 					<div className="p-2">Loading completed...</div>
 				) : (
-					<CompletedClient
-						initialTasks={tasks.data}
-						initialProjects={projects.data}
-					/>
+					<CompletedClient tasks={tasks.data} projects={projects.data} />
 				)}
 			</div>
 		</>

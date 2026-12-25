@@ -1,9 +1,7 @@
 "use client";
 
-import { useAtomValue } from "jotai";
 import { CheckCircle2, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Table,
@@ -13,75 +11,27 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { refreshCompletedAtom } from "@/lib/atoms";
+import { useTaskRowMutation } from "@/lib/task-row-mutations";
 import type { Project, Task } from "@/types";
 
 interface CompletedClientProps {
-	initialTasks: Task[];
-	initialProjects: Project[];
+	/** The Completed query's tasks: the table always shows what the cache holds. */
+	tasks: Task[];
+	projects: Project[];
 }
 
-export function CompletedClient({
-	initialTasks,
-	initialProjects,
-}: CompletedClientProps) {
-	const [tasks, setTasks] = useState<Task[]>(initialTasks);
-	const [projects, setProjects] = useState<Project[]>(initialProjects);
-	const [reopeningId, setReopeningId] = useState<string | null>(null);
-	const refreshTrigger = useAtomValue(refreshCompletedAtom);
+export function CompletedClient({ tasks, projects }: CompletedClientProps) {
+	const { mutate } = useTaskRowMutation();
 
-	const fetchData = useCallback(async () => {
-		try {
-			const [tasksRes, projectsRes] = await Promise.all([
-				fetch("/api/tasks/search?status=done"),
-				fetch("/api/projects"),
-			]);
-
-			if (!tasksRes.ok || !projectsRes.ok)
-				throw new Error("Failed to fetch data");
-
-			const tasksData = await tasksRes.json();
-			const projectsData = await projectsRes.json();
-
-			setTasks(tasksData.tasks);
-			setProjects(projectsData.projects);
-		} catch (err) {
-			console.error("Failed to refresh completed data:", err);
-		}
-	}, []);
-
-	useEffect(() => {
-		if (refreshTrigger > 0) {
-			fetchData();
-		}
-	}, [refreshTrigger, fetchData]);
-
-	const handleReopen = async (taskId: string) => {
-		setReopeningId(taskId);
-		try {
-			const response = await fetch(`/api/tasks/${taskId}`, {
-				method: "PATCH",
-				headers: {
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({
-					status: "todo",
-				}),
-			});
-
-			if (!response.ok) {
-				throw new Error("Failed to reopen task");
-			}
-
-			toast.success("Task moved back to active");
-			fetchData();
-		} catch (err) {
-			console.error("Failed to reopen task:", err);
-			toast.error("Failed to reopen task");
-		} finally {
-			setReopeningId(null);
-		}
-	};
+	// The row leaves the table at once; a refusal puts it back.
+	const handleReopen = (task: Task) =>
+		mutate({
+			task,
+			change: { kind: "update", patch: { status: "todo" } },
+			list: "done",
+			failure: "Failed to reopen task",
+			success: "Task moved back to active",
+		});
 
 	const projectsMap = useMemo(
 		() => new Map(projects.map((p) => [p.id, p])),
@@ -154,17 +104,10 @@ export function CompletedClient({
 									<Button
 										variant="outline"
 										size="sm"
-										onClick={() => handleReopen(task.id)}
-										disabled={reopeningId === task.id}
+										onClick={() => handleReopen(task)}
 									>
-										{reopeningId === task.id ? (
-											"Reopening..."
-										) : (
-											<>
-												<RotateCcw className="mr-2 h-4 w-4" />
-												Reopen
-											</>
-										)}
+										<RotateCcw className="mr-2 h-4 w-4" />
+										Reopen
 									</Button>
 								</TableCell>
 							</TableRow>
