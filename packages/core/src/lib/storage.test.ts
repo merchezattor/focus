@@ -111,6 +111,14 @@ describe("storage.ts - searchTasks", () => {
 		expect(types).toEqual(["eq"]);
 	});
 
+	it("the Cold listing matches status cold only, so an archived task is not in it", async () => {
+		await searchTasks(mockUserId, { status: ["cold"] });
+		const conditions = mockWhere.mock.calls[0][0].args;
+		const status = conditions.find((a: any) => a?.type === "inArray");
+		expect(status.val).toEqual(["cold"]);
+		expect(status.val).not.toContain("archived");
+	});
+
 	it("no status keeps the default that hides cold and archived", async () => {
 		await searchTasks(mockUserId, {});
 		const cond = mockWhere.mock.calls[0][0].args.find(
