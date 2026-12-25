@@ -7,7 +7,7 @@ vi.mock("next-themes", () => ({
 
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createProject, createTask } from "@/test/fixtures";
 import { render } from "@/test/test-utils";
 import { EditTaskDialog } from "../EditTaskDialog";
@@ -278,6 +278,9 @@ describe("EditTaskDialog", () => {
 			const onTaskUpdated = vi.fn();
 			const fetchMock = vi.fn();
 			vi.stubGlobal("fetch", fetchMock);
+			onTestFinished(() => {
+				vi.unstubAllGlobals();
+			});
 			render(
 				<EditTaskDialog
 					{...defaultProps}
@@ -295,7 +298,6 @@ describe("EditTaskDialog", () => {
 			expect(onSave).toHaveBeenCalledWith({ title: "Renamed" });
 			expect(fetchMock).not.toHaveBeenCalled();
 			expect(onTaskUpdated).not.toHaveBeenCalled();
-			vi.unstubAllGlobals();
 		});
 
 		it("still sends the change itself when no onSave is given", async () => {
@@ -303,6 +305,9 @@ describe("EditTaskDialog", () => {
 			const onTaskUpdated = vi.fn();
 			const fetchMock = vi.fn(async () => ({ ok: true }));
 			vi.stubGlobal("fetch", fetchMock);
+			onTestFinished(() => {
+				vi.unstubAllGlobals();
+			});
 			render(
 				<EditTaskDialog
 					{...defaultProps}
@@ -324,7 +329,6 @@ describe("EditTaskDialog", () => {
 					body: JSON.stringify({ title: "Renamed" }),
 				}),
 			);
-			vi.unstubAllGlobals();
 		});
 	});
 

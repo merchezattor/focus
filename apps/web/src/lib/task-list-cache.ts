@@ -80,6 +80,10 @@ export function revertRowChange(
 	order: string[],
 	list: TaskListName,
 ): Task[] {
+	// An open Edit dialog can change a task that already left this list (its
+	// `before` is then the dialog's copy). Its failure has nothing to undo here.
+	if (!order.includes(before.id)) return rows;
+
 	const present = rows.some((r) => r.id === before.id);
 	const stayed =
 		change.kind === "update" &&
@@ -93,7 +97,9 @@ export function revertRowChange(
 	}
 	if (present) return rows;
 
-	// The row goes back before the first row that followed it and is still here.
+	// Rows that left meanwhile can't anchor it, so it goes before the first of
+	// its old followers still here: that is its earlier place, not a fixed index
+	// that other rows leaving or arriving would have moved.
 	const after = order.slice(order.indexOf(before.id) + 1);
 	const at = rows.findIndex((r) => after.includes(r.id));
 	return at === -1

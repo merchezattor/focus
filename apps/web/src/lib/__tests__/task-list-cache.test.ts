@@ -93,6 +93,16 @@ describe("revertRowChange", () => {
 		expect(next[1]).toBe(b);
 	});
 
+	it("puts nothing back when the task was not in the list when the change was made", () => {
+		// An Edit dialog still open on a task that already left the list.
+		const left = createTask({ id: "x", title: "X", status: "todo" });
+		const change: TaskRowChange = { kind: "update", patch: { title: "X2" } };
+
+		const next = revertRowChange([a, b], left, change, ["a", "b"], "cold");
+
+		expect(next).toEqual([a, b]);
+	});
+
 	it("puts nothing back when the task is already in the list", () => {
 		const next = revertRowChange([a, b], a, archive, ["a", "b"], "cold");
 

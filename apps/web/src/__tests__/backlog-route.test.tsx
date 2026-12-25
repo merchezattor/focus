@@ -288,6 +288,36 @@ describe("a Backlog change the server refuses", () => {
 		expect(screen.getByText("Write report")).toBeInTheDocument();
 		expect(errorToast).toHaveBeenCalledWith("Failed to save task");
 	});
+
+	it("does not put a task into the Backlog when a later Edit of it fails after Status Todo took it out", async () => {
+		const { server, user, client } = await setup();
+		const dialog = await openEdit(user, "Write report");
+		await user.click(within(dialog).getByRole("combobox", { name: "Status" }));
+		await user.click(await screen.findByRole("option", { name: "Todo" }));
+		server.pending()[0].succeed();
+		await waitFor(() => expect(client.isFetching()).toBe(0));
+		expect(row("Write report")).not.toBeInTheDocument();
+		// The dialog is still open on the task, now Todo.
+		const title = within(dialog).getByDisplayValue("Write report");
+		await user.clear(title);
+		await user.type(title, "Write the report");
+		await user.tab();
+		// The refetch after the failure would hide a wrong rollback, so it waits:
+		// the table shows the rollback itself.
+		server.holdTaskReads();
+
+		server.pending()[0].fail();
+
+		await waitFor(() =>
+			expect(errorToast).toHaveBeenCalledWith("Failed to save task"),
+		);
+		await waitFor(() => expect(server.heldReads()).not.toHaveLength(0));
+		expect(row("Write report")).not.toBeInTheDocument();
+		expect(row("Write the report")).not.toBeInTheDocument();
+		expect(row("Call dentist")).toBeInTheDocument();
+		expect(row("Fix bike")).toBeInTheDocument();
+		for (const read of server.heldReads()) read.release();
+	});
 });
 
 describe("the Backlog matches the server once a change is confirmed", () => {

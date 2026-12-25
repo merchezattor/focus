@@ -181,6 +181,39 @@ describe("Tasks API (Hono)", () => {
 			);
 		});
 
+		it("an archived task leaves the Cold listing: it is there before the PATCH and gone after", async () => {
+			// A small in-memory store behind the mocked storage calls.
+			let stored = [
+				{ id: "task-1", status: "cold", projectId: null },
+				{ id: "task-2", status: "cold", projectId: null },
+			];
+			const coldListing = async (_userId: string, filters: any) =>
+				stored.filter((t) => (filters.status ?? []).includes(t.status));
+			h.storage.searchTasks
+				.mockImplementationOnce(coldListing)
+				.mockImplementationOnce(coldListing);
+			h.storage.updateTask.mockImplementationOnce(
+				async (id: string, patch: { status: string }) => {
+					stored = stored.map((t) =>
+						t.id === id ? { ...t, status: patch.status } : t,
+					);
+				},
+			);
+			const cold = async () =>
+				(
+					(await (await app.request("/api/tasks?status=cold")).json()) as any
+				).tasks.map((t: { id: string }) => t.id);
+
+			expect(await cold()).toEqual(["task-1", "task-2"]);
+			const res = await app.request("/api/tasks/task-1", {
+				...json({ status: "archived" }),
+				method: "PATCH",
+			});
+
+			expect(res.status).toBe(200);
+			expect(await cold()).toEqual(["task-2"]);
+		});
+
 		it("still refuses a status that is not a task status", async () => {
 			const res = await app.request("/api/tasks/task-1", {
 				...json({ status: "paused" }),

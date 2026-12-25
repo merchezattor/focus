@@ -36,10 +36,21 @@ export function BacklogClient({ tasks, projects }: BacklogClientProps) {
 		setHasMounted(true);
 	}, []);
 
-	const change = (task: Task, change: TaskRowChange, failure: string) =>
+	const mutateRow = (task: Task, change: TaskRowChange, failure: string) =>
 		mutate({ task, change, list: "cold", failure });
-	const update = (task: Task, patch: TaskPatch, failure: string) =>
-		change(task, { kind: "update", patch }, failure);
+	const updateRow = (
+		task: Task,
+		patch: TaskPatch,
+		failure: string,
+		onRollback?: () => void,
+	) =>
+		mutate({
+			task,
+			change: { kind: "update", patch },
+			list: "cold",
+			failure,
+			onRollback,
+		});
 
 	const handleSave = (patch: TaskPatch) => {
 		const task = editingTask;
@@ -47,18 +58,13 @@ export function BacklogClient({ tasks, projects }: BacklogClientProps) {
 		// The dialog compares the next edit with this task, so it takes the change
 		// too, and gives it back when the save fails.
 		setEditingTask(applyTaskPatch(task, patch));
-		mutate({
-			task,
-			change: { kind: "update", patch },
-			list: "cold",
-			failure: "Failed to save task",
-			onRollback: () =>
-				setEditingTask((current) =>
-					current?.id === task.id
-						? restoreTaskFields(current, task, patch)
-						: current,
-				),
-		});
+		updateRow(task, patch, "Failed to save task", () =>
+			setEditingTask((current) =>
+				current?.id === task.id
+					? restoreTaskFields(current, task, patch)
+					: current,
+			),
+		);
 	};
 
 	const projectsMap = useMemo(
@@ -74,20 +80,20 @@ export function BacklogClient({ tasks, projects }: BacklogClientProps) {
 					projects={projectsMap}
 					onEdit={setEditingTask}
 					onStartWork={(task) =>
-						update(task, { status: "todo" }, "Failed to move task to work")
+						updateRow(task, { status: "todo" }, "Failed to move task to work")
 					}
 					onPlanForToday={(task) =>
-						update(
+						updateRow(
 							task,
 							{ planDate: startOfDay(new Date()).toISOString() },
 							"Failed to plan task for today",
 						)
 					}
 					onArchive={(task) =>
-						update(task, { status: "archived" }, "Failed to archive task")
+						updateRow(task, { status: "archived" }, "Failed to archive task")
 					}
 					onDelete={(task) =>
-						change(task, { kind: "delete" }, "Failed to delete task")
+						mutateRow(task, { kind: "delete" }, "Failed to delete task")
 					}
 				/>
 			) : (

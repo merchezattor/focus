@@ -107,7 +107,8 @@ export function BacklogTable({
 
 	const handleDelete = useCallback(() => {
 		if (!deleteTask) return;
-		// The row goes at once: the dialog closes and the request runs behind it.
+		// The user has confirmed, so nothing is left to wait for: the dialog closes
+		// now and a refusal comes back as a toast and the row returning.
 		setDeleteDialogOpen(false);
 		setDeleteTask(null);
 		onDelete(deleteTask);
