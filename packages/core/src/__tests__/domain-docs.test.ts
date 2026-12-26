@@ -140,6 +140,27 @@ describe("ADR 0009", () => {
 	it("amends ADR 0006 §4", () => {
 		expect(adr).toContain("0006");
 	});
+
+	it("records the read-only web display in Amendment 2026-12-26", () => {
+		expect(adr).toMatch(/^## Amendment 2026-12-26/m);
+		const amendment = adr.slice(adr.search(/^## Amendment 2026-12-26/m));
+		expect(amendment).toContain("GET /api/vacations");
+		expect(amendment).toMatch(/read-only/i);
+		expect(amendment).toContain("🏖️ Vacation until");
+		expect(amendment).toMatch(/Calendar/);
+		expect(amendment).toMatch(/no (web )?(create|control|write)/i);
+	});
+
+	it("no longer says the web will show Vacations only later", () => {
+		expect(adr).not.toContain(
+			"The web only shows Vacations, in a later change",
+		);
+		expect(adr).not.toContain("Until the web shows Vacations");
+	});
+
+	it("keeps MCP as the only way to create, edit and delete a Vacation", () => {
+		expect(adr).toMatch(/only through MCP/);
+	});
 });
 
 describe("ADR 0006", () => {

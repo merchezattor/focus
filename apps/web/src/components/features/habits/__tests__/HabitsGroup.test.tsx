@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGoal, createHabit, createHabitStreak } from "@/test/fixtures";
 import { render, screen, waitFor, within } from "@/test/test-utils";
+import type { Vacation } from "@/types";
 import { HabitsGroup } from "../HabitsGroup";
 
 const habits = [
@@ -120,6 +121,134 @@ describe("HabitsGroup", () => {
 		it("reads 0/n when nothing is checked in yet", () => {
 			renderGroup({ habits: [habits[0]], streaks: { h1: streaks.h1 } });
 			expect(header()).toHaveTextContent("Habits 0/1");
+		});
+	});
+
+	describe("the Vacation chip", () => {
+		// The clock is 09:00 local on 21 Dec 2026.
+		const vacation = (startDate: string, endDate: string): Vacation => ({
+			id: `v-${startDate}`,
+			title: null,
+			startDate,
+			endDate,
+		});
+		const chip = () => screen.getByTestId("vacation-chip");
+		const noChip = () =>
+			expect(screen.queryByTestId("vacation-chip")).not.toBeInTheDocument();
+
+		it("shows 🏖️ Vacation until Dec 30 in the header while today is inside a Vacation", () => {
+			renderGroup({ vacations: [vacation("2026-12-18", "2026-12-30")] });
+			expect(chip()).toHaveTextContent("🏖️ Vacation until Dec 30");
+			expect(screen.getByTestId("today-habits-group")).toContainElement(chip());
+		});
+
+		it("still shows on the Vacation's last day", () => {
+			renderGroup({ vacations: [vacation("2026-12-18", "2026-12-21")] });
+			expect(chip()).toHaveTextContent("🏖️ Vacation until Dec 21");
+		});
+
+		it("shows on the Vacation's first day", () => {
+			renderGroup({ vacations: [vacation("2026-12-21", "2026-12-30")] });
+			expect(chip()).toHaveTextContent("🏖️ Vacation until Dec 30");
+		});
+
+		it("shows no chip the day after the Vacation ends", () => {
+			renderGroup({ vacations: [vacation("2026-12-10", "2026-12-20")] });
+			noChip();
+		});
+
+		it("shows no chip before the Vacation starts", () => {
+			renderGroup({ vacations: [vacation("2026-12-22", "2026-12-30")] });
+			noChip();
+		});
+
+		it("shows the end date of the Vacation that covers today, not another's", () => {
+			renderGroup({
+				vacations: [
+					vacation("2026-12-01", "2026-12-05"),
+					vacation("2026-12-20", "2026-12-23"),
+					vacation("2027-01-02", "2027-01-09"),
+				],
+			});
+			expect(chip()).toHaveTextContent("🏖️ Vacation until Dec 23");
+		});
+
+		it("shows no chip while the Vacations have not loaded", () => {
+			renderGroup({ vacations: undefined });
+			noChip();
+		});
+
+		it("shows no chip with no Vacation", () => {
+			renderGroup({ vacations: [] });
+			noChip();
+		});
+
+		it("keeps the heading's Habits n/m name", () => {
+			renderGroup({ vacations: [vacation("2026-12-18", "2026-12-30")] });
+			expect(header()).toHaveTextContent("Habits 1/2");
+			expect(header()).not.toHaveTextContent("Vacation");
+		});
+
+		describe("west of UTC", () => {
+			const originalTz = process.env.TZ;
+			afterEach(() => {
+				if (originalTz === undefined) delete process.env.TZ;
+				else process.env.TZ = originalTz;
+			});
+
+			it("shows the end date as the local calendar date, not the day before", () => {
+				process.env.TZ = "America/Los_Angeles";
+				renderGroup({ vacations: [vacation("2026-12-18", "2026-12-30")] });
+				expect(chip()).toHaveTextContent("🏖️ Vacation until Dec 30");
+			});
+		});
+
+		it("shows no chip and nothing breaks when there are no Working Habits", () => {
+			renderGroup({
+				habits: [habits[2], habits[3]],
+				vacations: [vacation("2026-12-18", "2026-12-30")],
+			});
+			expect(
+				screen.queryByTestId("today-habits-group"),
+			).not.toBeInTheDocument();
+			noChip();
+		});
+
+		it("keeps every Working Habit row and its Streak chip during a Vacation", () => {
+			renderGroup({ vacations: [vacation("2026-12-18", "2026-12-30")] });
+			expect(rows()).toHaveLength(2);
+			expect(chipOf("Meditate")).toHaveTextContent("🔥 12");
+			expect(chipOf("Read")).toHaveTextContent("🔥 3");
+			expect(checkbox("Meditate")).not.toBeChecked();
+			expect(checkbox("Read")).toBeChecked();
+		});
+
+		it("still checks a Habit in during a Vacation, with today's date", async () => {
+			const fetchMock = vi
+				.fn()
+				.mockResolvedValue({ ok: true, json: async () => ({}) });
+			vi.stubGlobal("fetch", fetchMock);
+			const { user } = renderGroup({
+				vacations: [vacation("2026-12-18", "2026-12-30")],
+			});
+
+			await user.click(checkbox("Meditate"));
+
+			await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+			expect(fetchMock.mock.calls[0][0]).toBe("/api/habits/check-ins");
+			expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+				habitId: "h1",
+				date: "2026-12-21",
+				today: "2026-12-21",
+			});
+			expect(chipOf("Meditate")).toHaveTextContent("🔥 13");
+			expect(checkbox("Meditate")).toBeChecked();
+		});
+
+		it("offers no control to create, edit or delete a Vacation", () => {
+			renderGroup({ vacations: [vacation("2026-12-18", "2026-12-30")] });
+			expect(chip().closest("button, a")).toBeNull();
+			expect(screen.queryByRole("button", { name: /vacation/i })).toBeNull();
 		});
 	});
 

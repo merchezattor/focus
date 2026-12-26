@@ -7,6 +7,7 @@ import {
 	milestonesQuery,
 	projectsQuery,
 	tasksQuery,
+	vacationsQuery,
 } from "@/lib/queries";
 
 export const Route = createFileRoute("/_main/calendar")({
@@ -19,6 +20,8 @@ function CalendarPage() {
 	const milestones = useQuery(milestonesQuery());
 	// Not waited for: a failed Habits read must not hide the calendar.
 	const habits = useQuery(habitsQuery());
+	// Read-only, and not waited for either: it only adds the 🏖️ markers.
+	const vacations = useQuery(vacationsQuery());
 
 	return (
 		<>
@@ -32,6 +35,7 @@ function CalendarPage() {
 						projects={projects.data}
 						milestones={milestones.data}
 						habits={habits.data ?? []}
+						vacations={vacations.data ?? []}
 					/>
 				)}
 			</div>

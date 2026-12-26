@@ -26,6 +26,7 @@ import type {
 	MilestoneWithLinks,
 	Project,
 	Task,
+	Vacation,
 } from "@/types";
 
 interface DashboardClientProps {
@@ -38,6 +39,8 @@ interface DashboardClientProps {
 	habitStreaks?: Record<string, HabitStreak>;
 	/** For the Goal select of the Edit Habit dialog opened from a Habit row. */
 	goals?: Goal[];
+	/** For the Vacation chip of the Habits group. Read-only; never awaited. */
+	vacations?: Vacation[];
 	title?: string;
 	filterType?: "all" | "today";
 }
@@ -50,6 +53,7 @@ export function DashboardClient({
 	habits,
 	habitStreaks,
 	goals,
+	vacations,
 	title,
 	filterType = "all",
 }: DashboardClientProps) {
@@ -281,6 +285,7 @@ export function DashboardClient({
 										habits={habits}
 										streaks={habitStreaks}
 										goals={goals}
+										vacations={vacations}
 									/>
 								) : null
 							}

@@ -23,7 +23,13 @@ import {
 	resetCounters,
 } from "@/test/fixtures";
 import { fireEvent, render, screen, waitFor, within } from "@/test/test-utils";
-import type { Habit, HabitCheckIn, MilestoneWithLinks, Task } from "@/types";
+import type {
+	Habit,
+	HabitCheckIn,
+	MilestoneWithLinks,
+	Task,
+	Vacation,
+} from "@/types";
 import { UpcomingClient } from "../upcoming-client";
 
 const MEDITATE = createHabit({
@@ -127,6 +133,7 @@ type UpcomingProps = {
 	habits?: Habit[];
 	tasks?: Task[];
 	milestones?: MilestoneWithLinks[];
+	vacations?: Vacation[];
 };
 
 function upcomingElement(queryClient: QueryClient, props: UpcomingProps) {
@@ -137,6 +144,7 @@ function upcomingElement(queryClient: QueryClient, props: UpcomingProps) {
 				projects={[]}
 				milestones={props.milestones ?? []}
 				habits={props.habits ?? HABITS}
+				vacations={props.vacations ?? []}
 			/>
 			<MilestoneProbe />
 		</QueryClientProvider>
@@ -552,6 +560,179 @@ describe("UpcomingClient: Habits on the calendar", () => {
 			fireEvent.contextMenu(screen.getByText("Plan the week"));
 			expect(await screen.findByText("Complete Task")).toBeInTheDocument();
 			expect(screen.getByText("Delete Task")).toBeInTheDocument();
+		});
+	});
+
+	describe("Vacation days", () => {
+		// Today is 21 Dec 2026, so this Vacation has past days, today and future days.
+		const trip: Vacation = {
+			id: "v1",
+			title: "Chiang Mai",
+			startDate: "2026-12-18",
+			endDate: "2026-12-24",
+		};
+		const markers = () =>
+			screen.queryAllByRole("img", { name: /^Vacation on / });
+		const marker = (label: string) =>
+			screen.getByRole("img", { name: `Vacation on ${label}` });
+
+		it("marks every day of a Vacation with 🏖️, past, today and future, and no other day", async () => {
+			const api = stubApi();
+			renderUpcoming({ vacations: [trip] });
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+
+			expect(markers().map((m) => m.getAttribute("aria-label"))).toEqual([
+				"Vacation on December 18th, 2026",
+				"Vacation on December 19th, 2026",
+				"Vacation on December 20th, 2026",
+				"Vacation on December 21st, 2026",
+				"Vacation on December 22nd, 2026",
+				"Vacation on December 23rd, 2026",
+				"Vacation on December 24th, 2026",
+			]);
+			for (const m of markers()) expect(m).toHaveTextContent("🏖️");
+		});
+
+		it("marks a past day with no Check-ins, and a future day that offers no picker", async () => {
+			const api = stubApi();
+			renderUpcoming({ vacations: [trip] });
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+
+			// 19 Dec: past, nothing checked in. The picker is there and its strip is empty.
+			expect(marker("December 19th, 2026")).toBeInTheDocument();
+			expect(dayButton("December 19th, 2026").textContent).toBe("");
+			// 23 Dec: after today, so no picker, and the marker still shows.
+			expect(marker("December 23rd, 2026")).toBeInTheDocument();
+			expect(
+				screen.queryByRole("button", { name: "Habits on December 23rd, 2026" }),
+			).not.toBeInTheDocument();
+		});
+
+		it("marks no day before the Vacation starts or after it ends", async () => {
+			const api = stubApi();
+			renderUpcoming({ vacations: [trip] });
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+
+			for (const label of [
+				"December 17th, 2026",
+				"December 25th, 2026",
+				"December 1st, 2026",
+				"December 31st, 2026",
+			]) {
+				expect(
+					screen.queryByRole("img", { name: `Vacation on ${label}` }),
+				).not.toBeInTheDocument();
+			}
+		});
+
+		it("marks a one-day Vacation on that day only", async () => {
+			const api = stubApi();
+			renderUpcoming({
+				vacations: [
+					{ ...trip, startDate: "2026-12-30", endDate: "2026-12-30" },
+				],
+			});
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+			expect(markers()).toHaveLength(1);
+			expect(marker("December 30th, 2026")).toBeInTheDocument();
+		});
+
+		it("marks the days of both months of a Vacation that runs into the next month", async () => {
+			const api = stubApi();
+			const { user } = renderUpcoming({
+				vacations: [
+					{ ...trip, startDate: "2026-12-29", endDate: "2027-01-02" },
+				],
+			});
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+			expect(markers()).toHaveLength(3); // 29, 30, 31 Dec
+
+			await user.click(screen.getByRole("button", { name: "Next month" }));
+			await waitFor(() => expect(api.reads()).toHaveLength(2));
+			expect(markers().map((m) => m.getAttribute("aria-label"))).toEqual([
+				"Vacation on January 1st, 2027",
+				"Vacation on January 2nd, 2027",
+			]);
+		});
+
+		it("marks the days of every Vacation", async () => {
+			const api = stubApi();
+			renderUpcoming({
+				vacations: [
+					{ ...trip, id: "a", startDate: "2026-12-02", endDate: "2026-12-03" },
+					{ ...trip, id: "b", startDate: "2026-12-10", endDate: "2026-12-10" },
+				],
+			});
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+			expect(markers()).toHaveLength(3);
+		});
+
+		it("shows no marker with no Vacation", async () => {
+			const api = stubApi();
+			renderUpcoming({ vacations: [] });
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+			expect(markers()).toHaveLength(0);
+		});
+
+		it("marks Vacation days even without Habits", async () => {
+			const api = stubApi();
+			renderUpcoming({ habits: [], vacations: [trip] });
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+			expect(markers()).toHaveLength(7);
+		});
+
+		it("keeps the picker and the emoji strip of a Vacation day working", async () => {
+			stubApi({ checkIns: [{ habitId: "h1", date: "2026-12-20" }] });
+			const { user } = renderUpcoming({ vacations: [trip] });
+
+			await waitFor(() =>
+				expect(dayButton("December 20th, 2026")).toHaveTextContent("🧘"),
+			);
+			await user.click(dayButton("December 20th, 2026"));
+			expect(
+				await screen.findByRole("button", { name: /Meditate/ }),
+			).toHaveAttribute("aria-pressed", "true");
+		});
+
+		it("puts the marker and the emoji strip on one non-wrapping row, so a phone-width cell gains no line", async () => {
+			stubApi({
+				checkIns: [
+					{ habitId: "h1", date: "2026-12-20" },
+					{ habitId: "h2", date: "2026-12-20" },
+					{ habitId: "h3", date: "2026-12-20" },
+					{ habitId: "h4", date: "2026-12-20" },
+				],
+			});
+			renderUpcoming({ vacations: [trip] });
+			await waitFor(() =>
+				expect(dayButton("December 20th, 2026")).toHaveTextContent("🧘📚🤸🏃"),
+			);
+
+			const m = marker("December 20th, 2026");
+			const row = m.parentElement as HTMLElement;
+			// One flex row that never wraps; the marker never shrinks away.
+			expect(row).toHaveClass("flex");
+			expect(row).not.toHaveClass("flex-wrap");
+			expect(m).toHaveClass("shrink-0", "leading-5");
+			// The strip's side may shrink (min-w-0) and still cuts to one line.
+			const stripSide = dayButton("December 20th, 2026").parentElement;
+			expect(stripSide?.parentElement).toBe(row);
+			expect(stripSide).toHaveClass("min-w-0", "flex-1");
+			const strip = dayButton("December 20th, 2026").querySelector(
+				"[aria-hidden='true']",
+			);
+			expect(strip).toHaveClass("truncate", "whitespace-nowrap", "leading-5");
+		});
+
+		it("offers no control to create, edit or delete a Vacation", async () => {
+			const api = stubApi();
+			renderUpcoming({ vacations: [trip] });
+			await waitFor(() => expect(api.reads()).toHaveLength(1));
+			expect(
+				screen.queryByRole("button", { name: /vacation/i }),
+			).not.toBeInTheDocument();
+			for (const m of markers()) expect(m.closest("button, a")).toBeNull();
+			expect(api.writes()).toHaveLength(0);
 		});
 	});
 

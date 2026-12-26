@@ -8,6 +8,7 @@ import type {
 	MilestoneWithLinks,
 	Project,
 	Task,
+	Vacation,
 } from "@/types";
 import { apiGet } from "./api";
 
@@ -88,6 +89,19 @@ export const habitCheckInsQuery = (from: string, to: string) =>
 			apiGet<{ checkIns: HabitCheckIn[] }>(
 				`/api/habits/check-ins?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
 			).then((d) => d.checkIns),
+	});
+
+/**
+ * The user's Vacations, read-only (ADR 0009). Outside the `["habits"]` prefix:
+ * the web never writes them, so no Check-in has to refresh them.
+ */
+export const vacationsQuery = () =>
+	queryOptions({
+		queryKey: ["vacations"],
+		queryFn: () =>
+			apiGet<{ vacations: Vacation[] }>("/api/vacations").then(
+				(d) => d.vacations,
+			),
 	});
 
 export const milestonesQuery = () =>

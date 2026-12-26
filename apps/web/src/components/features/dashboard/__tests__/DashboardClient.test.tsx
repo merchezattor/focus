@@ -1,6 +1,8 @@
+import { addDays, format } from "date-fns";
 import { useSearchParams } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { toLocalDateString } from "@/lib/local-date";
 import {
 	createHabit,
 	createHabitStreak,
@@ -8,6 +10,7 @@ import {
 	createTask,
 } from "@/test/fixtures";
 import { render, screen, waitFor, within } from "@/test/test-utils";
+import type { Vacation } from "@/types";
 import { DashboardClient } from "../DashboardClient";
 
 const habits = [
@@ -240,6 +243,52 @@ describe("DashboardClient (Today)", () => {
 		});
 		expect(screen.getByText("No upcoming tasks yet.")).toBeInTheDocument();
 		expect(screen.queryByTestId("today-habits-group")).not.toBeInTheDocument();
+	});
+
+	describe("during a Vacation", () => {
+		// Built from the device clock, which the test does not freeze.
+		const around = (): Vacation[] => [
+			{
+				id: "v1",
+				title: null,
+				startDate: toLocalDateString(addDays(new Date(), -2)),
+				endDate: toLocalDateString(addDays(new Date(), 3)),
+			},
+		];
+
+		it("shows the Vacation chip in the Habits group header while today is inside a Vacation", () => {
+			renderDashboard({ vacations: around() });
+			const group = screen.getByTestId("today-habits-group");
+			expect(within(group).getByTestId("vacation-chip")).toHaveTextContent(
+				`🏖️ Vacation until ${format(addDays(new Date(), 3), "MMM d")}`,
+			);
+			// The Habit row is unchanged.
+			expect(within(group).getByText("Meditate")).toBeInTheDocument();
+		});
+
+		it("shows no chip when no Vacation covers today", () => {
+			renderDashboard({
+				vacations: [
+					{
+						id: "v2",
+						title: null,
+						startDate: toLocalDateString(addDays(new Date(), 2)),
+						endDate: toLocalDateString(addDays(new Date(), 5)),
+					},
+				],
+			});
+			expect(screen.getByTestId("today-habits-group")).toBeInTheDocument();
+			expect(screen.queryByTestId("vacation-chip")).not.toBeInTheDocument();
+		});
+
+		it("has no Habits group and no chip when no Habit is Working, and nothing errors", () => {
+			renderDashboard({ habits: [habits[1]], vacations: around() });
+			expect(
+				screen.queryByTestId("today-habits-group"),
+			).not.toBeInTheDocument();
+			expect(screen.queryByTestId("vacation-chip")).not.toBeInTheDocument();
+			expect(screen.getByText("Write the plan")).toBeInTheDocument();
+		});
 	});
 
 	it("has no Habits group on a project view", () => {

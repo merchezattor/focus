@@ -38,12 +38,14 @@ import { reportCheckInFailure, sendCheckIn } from "@/lib/check-ins";
 import { toLocalDateString } from "@/lib/local-date";
 import { PRIORITY_BG_CLASSES, PRIORITY_COLORS } from "@/lib/priority-colors";
 import { HABITS_QUERY_KEY, habitCheckInsQuery } from "@/lib/queries";
+import { vacationOn } from "@/lib/vacations";
 import type {
 	Habit,
 	HabitCheckIn,
 	MilestoneWithLinks,
 	Project,
 	Task,
+	Vacation,
 } from "@/types";
 import { HabitDayPicker } from "./HabitDayPicker";
 
@@ -62,16 +64,35 @@ function withCheckIn(
 	return present ? [...others, { habitId, date }] : others;
 }
 
+/**
+ * 🏖️ on a day inside a Vacation (ADR 0009). Display only, and outside the
+ * Habit picker so it also shows on future days and days with no Habits.
+ */
+function VacationMarker({ date }: { date: Date }) {
+	return (
+		<span
+			role="img"
+			aria-label={`Vacation on ${format(date, "PPP")}`}
+			data-testid="vacation-marker"
+			className="shrink-0 text-[11px] leading-5"
+		>
+			🏖️
+		</span>
+	);
+}
+
 export function UpcomingClient({
 	tasks,
 	projects,
 	milestones,
 	habits,
+	vacations,
 }: {
 	tasks: Task[];
 	projects: Project[];
 	milestones: MilestoneWithLinks[];
 	habits: Habit[];
+	vacations: Vacation[];
 }) {
 	const router = useRouter();
 	const queryClient = useQueryClient();
@@ -235,16 +256,26 @@ export function UpcomingClient({
 				<CalendarHeader />
 				<CalendarBody
 					features={features}
-					renderDay={(date) => (
-						<HabitDayPicker
-							date={date}
-							habits={habits}
-							checkedHabitIds={
-								checkedByDate.get(toLocalDateString(date)) ?? NO_HABITS
-							}
-							onToggle={toggleCheckIn}
-						/>
-					)}
+					renderDay={(date) => {
+						const dateString = toLocalDateString(date);
+						const picker = (
+							<HabitDayPicker
+								date={date}
+								habits={habits}
+								checkedHabitIds={checkedByDate.get(dateString) ?? NO_HABITS}
+								onToggle={toggleCheckIn}
+							/>
+						);
+						if (!vacationOn(vacations, dateString)) return picker;
+						// One row that never wraps: the marker keeps its width and the
+						// strip, which cuts to one line, gives up the room for it.
+						return (
+							<div className="flex min-w-0 items-start">
+								<VacationMarker date={date} />
+								<div className="min-w-0 flex-1">{picker}</div>
+							</div>
+						);
+					}}
 				>
 					{({ feature }) =>
 						feature.kind === "milestone" ? (

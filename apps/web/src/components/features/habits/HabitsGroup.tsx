@@ -1,5 +1,6 @@
 "use client";
 
+import { format, parseISO } from "date-fns";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -7,7 +8,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { reportCheckInFailure, sendCheckIn } from "@/lib/check-ins";
 import { toLocalDateString } from "@/lib/local-date";
 import { cn } from "@/lib/utils";
-import type { Goal, Habit, HabitStreak } from "@/types";
+import { vacationOn } from "@/lib/vacations";
+import type { Goal, Habit, HabitStreak, Vacation } from "@/types";
 import { HabitDialog } from "./HabitDialog";
 
 interface HabitsGroupProps {
@@ -19,6 +21,11 @@ interface HabitsGroupProps {
 	 * has a Goal. Check-in does not need Goals.
 	 */
 	goals?: Goal[];
+	/**
+	 * Undefined while the Vacations load, or when they failed to load: no chip
+	 * then. It never hides or changes a row.
+	 */
+	vacations?: Vacation[];
 }
 
 interface RowState {
@@ -36,7 +43,12 @@ const stateFrom = (streak: HabitStreak | undefined): RowState => ({
 	streak: streak?.streak ?? 0,
 });
 
-export function HabitsGroup({ habits, streaks, goals }: HabitsGroupProps) {
+export function HabitsGroup({
+	habits,
+	streaks,
+	goals,
+	vacations,
+}: HabitsGroupProps) {
 	const router = useRouter();
 	const headingId = useId();
 	const working = habits.filter((h) => h.status === "working");
@@ -57,6 +69,9 @@ export function HabitsGroup({ habits, streaks, goals }: HabitsGroupProps) {
 	};
 
 	if (working.length === 0) return null;
+
+	// The device's clock decides the local date, as for a Check-in.
+	const vacation = vacationOn(vacations ?? [], toLocalDateString());
 
 	const checkedInCount = working.filter(
 		(h) => rowState(h.id).checkedInToday,
@@ -99,9 +114,21 @@ export function HabitsGroup({ habits, streaks, goals }: HabitsGroupProps) {
 			data-testid="today-habits-group"
 			className="space-y-3"
 		>
-			<h2 id={headingId} className="mb-4 border-b px-1 pb-2 text-sm font-bold">
-				{`Habits ${checkedInCount}/${working.length}`}
-			</h2>
+			<div className="mb-4 flex items-center justify-between gap-2 border-b px-1 pb-2">
+				<h2 id={headingId} className="text-sm font-bold">
+					{`Habits ${checkedInCount}/${working.length}`}
+				</h2>
+				{vacation && (
+					// Display only: Vacations are managed over MCP (ADR 0009).
+					<Badge
+						data-testid="vacation-chip"
+						variant="outline"
+						className="shrink-0 text-muted-foreground"
+					>
+						{`🏖️ Vacation until ${format(parseISO(vacation.endDate), "MMM d")}`}
+					</Badge>
+				)}
+			</div>
 			<div className="space-y-3">
 				{working.map((habit) => (
 					<HabitRow

@@ -12,6 +12,7 @@
 		"./habits": "./src/lib/habits.ts",
 		"./milestone-links": "./src/lib/milestone-links.ts",
 		"./check-ins": "./src/lib/check-ins.ts",
+		"./vacations": "./src/lib/vacations.ts",
 		"./local-dates": "./src/lib/local-dates.ts",
 		"./crypto": "./src/lib/crypto.ts",
 		"./rate-limit": "./src/lib/rate-limit.ts",
