@@ -10,6 +10,7 @@ import { milestonesRouter } from "./routes/milestones";
 import { projectsRouter } from "./routes/projects";
 import { tasksRouter } from "./routes/tasks";
 import { tokensRouter } from "./routes/tokens";
+import { vacationsRouter } from "./routes/vacations";
 
 export const app = new Hono<AppEnv>();
 
@@ -26,6 +27,7 @@ app.route("/api/tasks", tasksRouter);
 app.route("/api/projects", projectsRouter);
 app.route("/api/goals", goalsRouter);
 app.route("/api/habits", habitsRouter);
+app.route("/api/vacations", vacationsRouter);
 app.route("/api/milestones", milestonesRouter);
 app.route("/api/actions", actionsRouter);
 app.route("/api/tokens", tokensRouter);

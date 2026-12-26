@@ -10,6 +10,7 @@ import {
 	projectStatsQuery,
 	projectsQuery,
 	tasksQuery,
+	vacationsQuery,
 } from "@/lib/queries";
 
 export const Route = createFileRoute("/_main/")({
@@ -27,6 +28,8 @@ function Dashboard() {
 	const habitStreaks = useQuery(habitStreaksQuery(toLocalDateString()));
 	// Only for the Goal select of Edit Habit, opened from a Habit row.
 	const goals = useQuery(goalsQuery());
+	// Only for the Vacation chip, which is display only: not waited for.
+	const vacations = useQuery(vacationsQuery());
 
 	if (!tasks.data || !projects.data || !stats.data || !milestones.data) {
 		return <div className="flex-1 p-6">Loading today's tasks...</div>;
@@ -41,6 +44,7 @@ function Dashboard() {
 			habits={habits.data}
 			habitStreaks={habitStreaks.data}
 			goals={goals.data}
+			vacations={vacations.data}
 			title="Today"
 			filterType="today"
 		/>

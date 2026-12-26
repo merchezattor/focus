@@ -18,7 +18,7 @@ import { createHabit, createMilestone, createTask } from "@/test/fixtures";
 import { render, screen, waitFor } from "@/test/test-utils";
 
 /** The HTTP boundary: what the server answers to each read the page makes. */
-function stubApi() {
+function stubApi(options: { vacationsFail?: boolean } = {}) {
 	const body = (url: string) => {
 		if (url.startsWith("/api/tasks")) {
 			return {
@@ -41,6 +41,18 @@ function stubApi() {
 				],
 			};
 		}
+		if (url.startsWith("/api/vacations")) {
+			return {
+				vacations: [
+					{
+						id: "v1",
+						title: "Chiang Mai",
+						startDate: "2026-12-10",
+						endDate: "2026-12-12",
+					},
+				],
+			};
+		}
 		if (url.startsWith("/api/habits/check-ins")) {
 			return { checkIns: [{ habitId: "h1", date: "2026-12-05" }] };
 		}
@@ -60,7 +72,11 @@ function stubApi() {
 	};
 	vi.stubGlobal(
 		"fetch",
-		vi.fn(async (url: string) => ({ ok: true, json: async () => body(url) })),
+		vi.fn(async (url: string) =>
+			options.vacationsFail && url.startsWith("/api/vacations")
+				? { ok: false, status: 500, json: async () => ({}) }
+				: { ok: true, json: async () => body(url) },
+		),
 	);
 }
 
@@ -101,6 +117,53 @@ describe("the Calendar page", () => {
 		expect(
 			await screen.findByRole("button", { name: /Meditate/ }),
 		).toHaveAttribute("aria-pressed", "true");
+	});
+
+	it("shows 🏖️ on the days of a Vacation the API reports, and on no other day", async () => {
+		stubApi();
+		const Page = CalendarRoute.options.component as ComponentType;
+		const queryClient = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		render(
+			<QueryClientProvider client={queryClient}>
+				<SidebarProvider>
+					<Page />
+				</SidebarProvider>
+			</QueryClientProvider>,
+		);
+
+		await waitFor(() =>
+			expect(
+				screen
+					.getAllByRole("img", { name: /^Vacation on / })
+					.map((m) => m.getAttribute("aria-label")),
+			).toEqual([
+				"Vacation on December 10th, 2026",
+				"Vacation on December 11th, 2026",
+				"Vacation on December 12th, 2026",
+			]),
+		);
+	});
+
+	it("still shows the calendar, with no marker, when the Vacations fail to load", async () => {
+		stubApi({ vacationsFail: true });
+		const Page = CalendarRoute.options.component as ComponentType;
+		const queryClient = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		render(
+			<QueryClientProvider client={queryClient}>
+				<SidebarProvider>
+					<Page />
+				</SidebarProvider>
+			</QueryClientProvider>,
+		);
+
+		expect(await screen.findByText("Plan the week")).toBeInTheDocument();
+		expect(
+			screen.queryAllByRole("img", { name: /^Vacation on / }),
+		).toHaveLength(0);
 	});
 
 	it("serves the page at /calendar and has no /upcoming route to serve or redirect", () => {
