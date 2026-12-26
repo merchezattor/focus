@@ -75,6 +75,9 @@ describe("the Focus skill's Vacation documentation", () => {
 		const update = sectionOf("focus_update_vacation");
 		expect(update).toMatch(/omitted[^\n]*unchanged/i);
 		expect(update).toMatch(/`null`[^\n]*clears/i);
+		expect(update).toMatch(
+			/only `id` is a no-op\s+that returns the current Vacation/,
+		);
 	});
 
 	it("states the date and overlap rules once for the Vacation tools", () => {

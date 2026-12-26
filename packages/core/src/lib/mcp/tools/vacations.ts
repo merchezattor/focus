@@ -183,7 +183,7 @@ export const vacationTools = [
 	},
 	{
 		name: "focus_update_vacation",
-		description: `Update a Vacation by id. Partial: an omitted field keeps its value, title null clears the title. The rules apply to the resulting range. ${DATES} ${RULES} Returns the Vacation. Streaks change on the next read.`,
+		description: `Update a Vacation by id. Partial: an omitted field keeps its value, title null clears the title. The rules apply to the resulting range. With no fields it is a no-op that returns the current Vacation. ${DATES} ${RULES} Returns the Vacation. Streaks change on the next read.`,
 		schema: updateVacationSchema,
 		handler: handleUpdateVacation,
 	},

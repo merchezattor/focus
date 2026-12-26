@@ -51,7 +51,7 @@ export function describeVacation(v: Vacation): string {
 }
 
 /** True when the range ends before it starts. Start equal to end is a one-day Vacation. */
-export function endsBeforeStart(startDate: string, endDate: string): boolean {
+function endsBeforeStart(startDate: string, endDate: string): boolean {
 	return endDate < startDate;
 }
 
@@ -186,11 +186,9 @@ export async function updateVacation(
 		const current = all.find((v) => v.id === id);
 		if (!current) throw new VacationNotFoundError();
 
-		if (
-			updates.title === undefined &&
-			updates.startDate === undefined &&
-			updates.endDate === undefined
-		) {
+		// Over the values, not named fields, so a field added to the input later
+		// cannot count as "no change". `title: null` is a value: it clears.
+		if (Object.values(updates).every((value) => value === undefined)) {
 			return { vacation: current, changed: false };
 		}
 

@@ -440,9 +440,9 @@ describe("readHabitStreaks", () => {
 	it("changes the next Streak when a Vacation is edited, and restores it when deleted", async () => {
 		const habitRows = [{ id: HABIT_ID, status: "working" }];
 		const checkIns = days(1, 10);
-		const vacation = [{ startDate: "2026-12-11", endDate: "2026-12-20" }];
+		const vacations = [{ startDate: "2026-12-11", endDate: "2026-12-20" }];
 
-		useDb([habitRows, checkIns, [], vacation]);
+		useDb([habitRows, checkIns, [], vacations]);
 		expect((await readHabitStreaks(USER, DATE))[HABIT_ID].streak).toBe(10);
 
 		// Shortened to the 11th..19th: the 20th is now a missed day.
@@ -450,7 +450,7 @@ describe("readHabitStreaks", () => {
 			habitRows,
 			checkIns,
 			[],
-			[{ ...vacation[0], endDate: "2026-12-19" }],
+			[{ ...vacations[0], endDate: "2026-12-19" }],
 		]);
 		expect((await readHabitStreaks(USER, DATE))[HABIT_ID].streak).toBe(0);
 

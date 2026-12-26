@@ -106,6 +106,15 @@ describe("Vacation tool descriptions", () => {
 		]);
 	});
 
+	it("say an update with no fields is a no-op that returns the current Vacation", () => {
+		const update = vacationTools.find(
+			(t) => t.name === "focus_update_vacation",
+		);
+		expect(update?.description).toContain(
+			"With no fields it is a no-op that returns the current Vacation.",
+		);
+	});
+
 	it("say a Vacation never sets a Habit to Frozen and may start the day after another ends", () => {
 		const create = vacationTools[0].description;
 		expect(create).toContain("never sets a Habit to Frozen");

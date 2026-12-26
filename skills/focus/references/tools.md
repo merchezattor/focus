@@ -293,7 +293,8 @@ Update a Vacation by id. Partial.
 | `endDate` | `string` | No | New last day. Omitted leaves it unchanged |
 
 The date and overlap rules apply to the resulting range, so moving only `endDate` is checked
-against the existing `startDate`. Streaks change on the next read.
+against the existing `startDate`. Streaks change on the next read. Sending only `id` is a no-op
+that returns the current Vacation.
 
 **Returns**: `{ success: true, data: { id, title, startDate, endDate } }`.
 

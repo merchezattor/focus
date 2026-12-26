@@ -11,7 +11,6 @@ import {
 	createVacation,
 	deleteVacation,
 	describeVacation,
-	endsBeforeStart,
 	findOverlappingVacation,
 	overlapsRange,
 	readVacations,
@@ -59,26 +58,6 @@ const ops = (queries: RecordedQuery[]) =>
 
 beforeEach(() => {
 	vi.clearAllMocks();
-});
-
-describe("endsBeforeStart", () => {
-	it("is true for an end date before the start date", () => {
-		expect(endsBeforeStart("2026-12-10", "2026-12-09")).toBe(true);
-	});
-
-	it("names both dates in the error a refused range throws", () => {
-		const message = new VacationDatesError("2026-12-10", "2026-12-09").message;
-		expect(message).toBe("endDate 2026-12-09 is before startDate 2026-12-10");
-	});
-
-	it("is false for a one-day Vacation", () => {
-		expect(endsBeforeStart("2026-12-10", "2026-12-10")).toBe(false);
-	});
-
-	it("is false for past and future ranges: a forgotten trip can be backfilled", () => {
-		expect(endsBeforeStart("2024-01-01", "2024-01-05")).toBe(false);
-		expect(endsBeforeStart("2031-01-01", "2031-01-05")).toBe(false);
-	});
 });
 
 describe("overlapsRange", () => {
@@ -268,9 +247,14 @@ describe("createVacation", () => {
 
 	it("refuses an end date before the start date, writing nothing", async () => {
 		const queries = useDb([[]]);
-		await expect(
-			createVacation({ startDate: "2026-12-10", endDate: "2026-12-09" }, USER),
-		).rejects.toBeInstanceOf(VacationDatesError);
+		const error = await createVacation(
+			{ startDate: "2026-12-10", endDate: "2026-12-09" },
+			USER,
+		).catch((e) => e);
+		expect(error).toBeInstanceOf(VacationDatesError);
+		expect(error.message).toBe(
+			"endDate 2026-12-09 is before startDate 2026-12-10",
+		);
 		expect(queries.some((q) => q.op === "insert")).toBe(false);
 		expect(logAction).not.toHaveBeenCalled();
 	});
