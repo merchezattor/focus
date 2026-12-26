@@ -373,15 +373,102 @@ describe("readHabitStreaks", () => {
 		}));
 	}
 
-	it("reads habits, Check-ins and Freeze periods, each scoped to the caller", async () => {
-		const queries = useDb([[], [], []]);
+	it("reads habits, Check-ins, Freeze periods and Vacations, each scoped to the caller", async () => {
+		const queries = useDb([[], [], [], []]);
 		await readHabitStreaks(USER, DATE);
 		expect(ops(queries)).toEqual([
 			"select habits",
 			"select habit_check_ins",
 			"select habit_freeze_periods",
+			"select vacations",
 		]);
 		for (const q of queries) expectScopedToUser(q);
+	});
+
+	it("skips a Vacation for a Habit with no Check-in in it", async () => {
+		// 1..10 checked in, the 11th..20th on Vacation, nothing since: still 10.
+		useDb([
+			[{ id: HABIT_ID, status: "working" }],
+			days(1, 10),
+			[],
+			[{ startDate: "2026-12-11", endDate: "2026-12-20" }],
+		]);
+		const result = await readHabitStreaks(USER, DATE);
+		expect(result[HABIT_ID].streak).toBe(10);
+	});
+
+	it("applies every Vacation to every Habit, also one created during it", async () => {
+		// Both Habits have the same Check-ins; neither has a Freeze period.
+		// OTHER_HABIT is new (its only Check-in is on the 15th, mid-Vacation).
+		useDb([
+			[
+				{ id: HABIT_ID, status: "working" },
+				{ id: OTHER_HABIT, status: "working" },
+			],
+			[...days(1, 10), { habitId: OTHER_HABIT, date: "2026-12-15" }],
+			[],
+			[{ startDate: "2026-12-11", endDate: "2026-12-20" }],
+		]);
+		const result = await readHabitStreaks(USER, DATE);
+		expect(result[HABIT_ID].streak).toBe(10);
+		expect(result[OTHER_HABIT].streak).toBe(1);
+	});
+
+	it("counts a Check-in on a Vacation day", async () => {
+		useDb([
+			[{ id: HABIT_ID, status: "working" }],
+			[...days(1, 10), ...days(12, 12)],
+			[],
+			[{ startDate: "2026-12-11", endDate: "2026-12-20" }],
+		]);
+		const result = await readHabitStreaks(USER, DATE);
+		expect(result[HABIT_ID].streak).toBe(11);
+		expect(result[HABIT_ID].checkInCount).toBe(11);
+	});
+
+	it("skips a Vacation overlapping a Freeze period once", async () => {
+		useDb([
+			[{ id: HABIT_ID, status: "frozen" }],
+			days(1, 10),
+			[{ habitId: HABIT_ID, startDate: "2026-12-11", endDate: "2026-12-15" }],
+			[{ startDate: "2026-12-13", endDate: "2026-12-20" }],
+		]);
+		const result = await readHabitStreaks(USER, DATE);
+		expect(result[HABIT_ID].streak).toBe(10);
+	});
+
+	it("changes the next Streak when a Vacation is edited, and restores it when deleted", async () => {
+		const habitRows = [{ id: HABIT_ID, status: "working" }];
+		const checkIns = days(1, 10);
+		const trip = [{ startDate: "2026-12-11", endDate: "2026-12-20" }];
+
+		useDb([habitRows, checkIns, [], trip]);
+		expect((await readHabitStreaks(USER, DATE))[HABIT_ID].streak).toBe(10);
+
+		// Shortened to the 11th..19th: the 20th is now a missed day.
+		useDb([habitRows, checkIns, [], [{ ...trip[0], endDate: "2026-12-19" }]]);
+		expect((await readHabitStreaks(USER, DATE))[HABIT_ID].streak).toBe(0);
+
+		// Deleted: the Streak is what it was without any Vacation.
+		useDb([habitRows, checkIns, [], []]);
+		const result = await readHabitStreaks(USER, DATE);
+		expect(result[HABIT_ID]).toEqual({
+			streak: 0,
+			longestStreak: 10,
+			checkedInToday: false,
+			checkInCount: 10,
+		});
+	});
+
+	it("shows 0 for an Archived Habit through a Vacation and keeps its Longest streak", async () => {
+		useDb([
+			[{ id: HABIT_ID, status: "archived" }],
+			days(1, 10),
+			[],
+			[{ startDate: "2026-12-11", endDate: "2026-12-20" }],
+		]);
+		const result = await readHabitStreaks(USER, DATE);
+		expect(result[HABIT_ID]).toMatchObject({ streak: 0, longestStreak: 10 });
 	});
 
 	it("computes Streak, Longest streak, today's state and the Check-in count", async () => {

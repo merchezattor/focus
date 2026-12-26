@@ -5,6 +5,7 @@ import { habitTools } from "./tools/habits";
 import { milestoneTools } from "./tools/milestones";
 import { projectTools } from "./tools/projects";
 import { taskTools } from "./tools/tasks";
+import { vacationTools } from "./tools/vacations";
 import type { MCPResponse, MCPServerContext } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -100,6 +101,26 @@ export function createMcpServer(context: MCPServerContext): McpServer {
 	}
 
 	for (const tool of habitTools) {
+		server.tool(
+			tool.name,
+			tool.description,
+			tool.schema.shape,
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			async (args: any) => {
+				const handler = tool.handler as ToolHandler;
+				const result = await handler(args, context);
+				return {
+					content: result.content.map((item) => ({
+						type: "text" as const,
+						text: item.text,
+					})),
+					isError: result.isError,
+				};
+			},
+		);
+	}
+
+	for (const tool of vacationTools) {
 		server.tool(
 			tool.name,
 			tool.description,

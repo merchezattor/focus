@@ -111,6 +111,7 @@ export const entityTypeEnum = pgEnum("entity_type", [
 	"goal",
 	"milestone",
 	"habit",
+	"vacation",
 ]);
 
 export const actorTypeEnum = pgEnum("actor_type", ["user", "agent", "system"]);
@@ -207,6 +208,29 @@ export const habitFreezePeriods = pgTable(
 			"habit_freeze_periods_dates_check",
 			sql`${table.endDate} is null or ${table.endDate} >= ${table.startDate}`,
 		),
+	],
+);
+
+// One date range for every Habit of the user, in local calendar dates
+// (YYYY-MM-DD). Streaks skip its days. It is not tied to a Habit and never
+// changes a Habit's status. Overlaps are refused in core (no overlap
+// constraint here). See ADR 0009.
+export const vacations = pgTable(
+	"vacations",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		title: text("title"),
+		startDate: date("start_date", { mode: "string" }).notNull(),
+		endDate: date("end_date", { mode: "string" }).notNull(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+		updatedAt: timestamp("updated_at").defaultNow().notNull(),
+	},
+	(table) => [
+		index("vacations_user_id_start_date_idx").on(table.userId, table.startDate),
+		check("vacations_dates_check", sql`${table.endDate} >= ${table.startDate}`),
 	],
 );
 

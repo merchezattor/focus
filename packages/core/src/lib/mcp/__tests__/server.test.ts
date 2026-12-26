@@ -48,6 +48,31 @@ describe("the MCP server", () => {
 		expect(required("focus_list_check_ins")).toEqual(["from", "to"]);
 	});
 
+	it("registers the four Vacation tools with their required inputs", async () => {
+		const client = await connect();
+		const { tools } = await client.listTools();
+		const required = (name: string) => {
+			const tool = tools.find((t) => t.name === name);
+			expect(tool, `${name} is registered`).toBeDefined();
+			return [...((tool?.inputSchema.required as string[]) ?? [])].sort();
+		};
+
+		expect(required("focus_create_vacation")).toEqual(["endDate", "startDate"]);
+		expect(required("focus_list_vacations")).toEqual([]);
+		expect(required("focus_update_vacation")).toEqual(["id"]);
+		expect(required("focus_delete_vacation")).toEqual(["id"]);
+	});
+
+	it("refuses a Vacation without dates before any handler runs", async () => {
+		const client = await connect();
+		const result = await client.callTool({
+			name: "focus_create_vacation",
+			arguments: { title: "Chiang Mai" },
+		});
+		expect(result.isError).toBe(true);
+		expect(JSON.stringify(result.content)).toContain("startDate");
+	});
+
 	it("offers goalIds and projectIds as optional UUID arrays on focus_create_milestone and focus_update_milestone", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();

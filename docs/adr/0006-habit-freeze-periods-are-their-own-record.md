@@ -13,7 +13,7 @@ A Streak counts consecutive days with a Check-in, and it must skip the days a Ha
 1. Store Freeze periods per Habit, as their own record: a start date and an end date. An open period has no end date and means the Habit is Frozen now.
 2. A Habit going Working to Frozen starts a Freeze period. Leaving Frozen, for Working or for Archived, ends it. A Habit has an open Freeze period exactly when it is Frozen. Going Archived to Frozen also starts one.
 3. Dates are the user's local calendar dates. The web client sends its local date with the status change. The server never uses its own clock or timezone for them. The one exception is MCP, whose callers have no client to send a local date: there, "today" is the date now in the configured user timezone (`FOCUS_TIMEZONE`, default `Asia/Bangkok`), never UTC and never the host's timezone. See Amendment 2026-12-21.
-4. Streak math reads only Check-ins and Freeze periods.
+4. Streak math reads only Check-ins, Freeze periods and Vacations. Vacations came later: see ADR 0009 and Amendment 2026-12-26.
 5. Deleting a Habit deletes its Freeze periods.
 
 ## Consequences
@@ -36,3 +36,12 @@ The MCP tools for Habits and Check-ins have no client to send a local date, so t
 - List Habits computes the Streak as of user today. A status change without a `localDate` starts or ends its Freeze period on user today.
 - The web client still sends its own local date, and the web API is unchanged.
 - If the user moves to another timezone, they change the setting. Until then, "today" for an agent is the configured zone's today.
+
+## Amendment 2026-12-26: Vacations
+
+Decision 4 now reads: Streak math reads only Check-ins, Freeze periods and Vacations. A Vacation is one date range for every Habit, kept in its own record (ADR 0009).
+
+- A day inside a Vacation is skipped exactly like a Frozen day: it neither counts a miss nor breaks the Streak, and a Check-in on it still counts. A day inside both a Vacation and a Freeze period is skipped once.
+- Vacations never touch this ADR's record: a Vacation never sets a Habit's status and never creates, starts or ends a Freeze period. Decisions 1, 2 and 5 are unchanged, so a Habit has an open Freeze period exactly when it is Frozen.
+- The Archived display rule is unchanged: a current Streak of 0, Longest streak kept.
+- Vacation dates are local calendar dates like the rest of decision 3. MCP reads that need "today" use the same `FOCUS_TIMEZONE` rule (Amendment 2026-12-21).

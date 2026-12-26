@@ -76,6 +76,23 @@ describe("migrations", () => {
 		);
 	});
 
+	it("ship the Vacation table, its dates check, the user cascade and the vacation entity type", () => {
+		const sql = readdirSync(drizzleDir)
+			.filter((f) => f.endsWith(".sql"))
+			.map((f) => readFileSync(join(drizzleDir, f), "utf8"))
+			.join("\n");
+		expect(sql).toContain('CREATE TABLE "vacations"');
+		expect(sql).toContain(
+			'CONSTRAINT "vacations_dates_check" CHECK ("vacations"."end_date" >= "vacations"."start_date")',
+		);
+		expect(sql).toMatch(
+			/"vacations_user_id_user_id_fk" FOREIGN KEY \("user_id"\) REFERENCES "public"\."user"\("id"\) ON DELETE cascade/,
+		);
+		expect(sql).toContain(
+			'ALTER TYPE "public"."entity_type" ADD VALUE \'vacation\'',
+		);
+	});
+
 	it("ship the Milestone link table, its one-target check, and cascades on its Milestone, Goal and Project", () => {
 		const sql = readdirSync(drizzleDir)
 			.filter((f) => f.endsWith(".sql"))
