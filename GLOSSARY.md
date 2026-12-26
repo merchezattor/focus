@@ -59,13 +59,17 @@ _Avoid_: Done, Complete (those are task and project statuses)
 Making a Check-in for a past local date, to fix history. Any past date is allowed, also one before the Habit was created or inside a Freeze period. A date after today never is.
 
 **Streak**
-The number of consecutive days with a Check-in, ending yesterday or today. Frozen days are skipped; a missed Working day resets it.
+The number of consecutive days with a Check-in, ending yesterday or today. Frozen days and Vacation days are skipped; a missed Working day resets it.
 
 **Longest streak**
 The highest Streak a Habit has ever reached.
 
 **Freeze period**
 The dates a Habit was Frozen. Streaks skip them.
+
+**Vacation**
+One date range, a start and an end local date, that applies to every Habit at once, with an optional title such as "Chiang Mai". Streaks skip its days like Frozen days, and a Check-in on one still counts. It never changes a Habit's status and creates no Freeze periods. Vacations may not overlap. An open-ended pause is Frozen, not a Vacation.
+_Avoid_: holiday, trip (as a name for the record)
 
 ## Task statuses
 

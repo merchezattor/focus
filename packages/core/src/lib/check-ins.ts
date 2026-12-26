@@ -1,6 +1,11 @@
 import { and, asc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "../db";
-import { habitCheckIns, habitFreezePeriods, habits } from "../db/schema";
+import {
+	habitCheckIns,
+	habitFreezePeriods,
+	habits,
+	vacations,
+} from "../db/schema";
 import type {
 	HabitCheckIn,
 	HabitFreezePeriod,
@@ -184,7 +189,8 @@ export async function readFreezePeriods(
 
 /**
  * Streak, Longest streak and Check-in count for every Habit of the user.
- * `today` is the user's local date from the client.
+ * `today` is the user's local date from the client. Streaks skip each Habit's
+ * Freeze periods and every Vacation.
  */
 export async function readHabitStreaks(
 	userId: string,
@@ -207,6 +213,13 @@ export async function readHabitStreaks(
 		})
 		.from(habitFreezePeriods)
 		.where(eq(habitFreezePeriods.userId, userId));
+	// A Vacation is not tied to a Habit (ADR 0009): the same list goes to every
+	// Habit, also one created during it. Read on every call, so editing or
+	// deleting a Vacation changes the next Streak.
+	const vacationRows = await db
+		.select({ startDate: vacations.startDate, endDate: vacations.endDate })
+		.from(vacations)
+		.where(eq(vacations.userId, userId));
 
 	const datesByHabit = new Map<string, string[]>();
 	for (const row of checkInRows) {
@@ -232,6 +245,7 @@ export async function readHabitStreaks(
 			computeStreak({
 				checkIns: dates,
 				freezePeriods: freezeByHabit.get(habit.id) ?? [],
+				vacations: vacationRows,
 				today,
 			}),
 		);

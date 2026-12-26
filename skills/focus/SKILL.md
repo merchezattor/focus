@@ -26,6 +26,9 @@ When a user asks you to perform an action, identify their intent and immediately
 *   **Milestones**
     *   *Intent:* "What is this Milestone tied to?", "Link this Milestone to my Japan goal", "Create a milestone"
     *   *Read File:* `skills/focus/workflows/milestones.md`
+*   **Habits and Vacations**
+    *   *Intent:* "I'm going on a trip", "Add a Vacation", "Is my Streak safe while I'm away?", "Why did my Streak break?", "Did I miss that day or was I on Vacation?"
+    *   *Read File:* `skills/focus/workflows/habits.md`
 *   **Search**
     *   *Intent:* "Search for reports", "Find a specific task by keyword"
     *   *Read File:* `skills/focus/workflows/search.md`
@@ -54,9 +57,11 @@ If you are unsure about exact formatting, check these references:
 
 - **Never send only the new id to add a Milestone link** — `goalIds` and `projectIds` replace that kind of link in full. Send the current ids from `focus_list_milestones` plus the new one; `[]` clears; leaving it out changes nothing.
 
+- **Never set Habits to Frozen for a trip** — Create a Vacation (`focus_create_vacation`): one date range that every Habit's Streak skips, with no status change. Frozen is for an open-ended pause of one Habit.
+
 ### Always Do These
 - **Always use filters** — Even simple searches should use the server-side `search` parameter.
-- **Always validate dates** — Use ISO 8601 UTC format with `Z` suffix.
+- **Always validate dates** — Use ISO 8601 UTC format with `Z` suffix for tasks, projects, goals and milestones. Habit, Check-in and Vacation dates are the exception: they are local calendar dates written `YYYY-MM-DD`, with no time and no `Z`.
 - **Always confirm destructive actions** — Ask the user before delete operations.
 - **Always create tasks with status "cold" by default** — This ensures tasks land in backlog, preventing user overwhelm.
 

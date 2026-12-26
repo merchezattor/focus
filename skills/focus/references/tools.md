@@ -200,6 +200,115 @@ Delete milestone by ID. Its links go with it; the Goals and Projects stay.
 
 **Returns**: `{ success: true, id: string }`
 
+### Habit Tools
+
+Only the two Habit reads that report Vacations are detailed here. Every tool's own description comes
+over MCP. Habit, Check-in and Vacation dates are local calendar dates `YYYY-MM-DD`, never UTC
+timestamps. "Today" is judged in the server's configured timezone (`FOCUS_TIMEZONE`).
+
+#### `focus_list_habits`
+List Habits in the user's Habit order, with their Streaks.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `status` | `string` or `string[]` | No | `"working"`, `"frozen"`, `"archived"`, or an array of them. Omit for every status |
+| `date` | `string` | No | Local date `YYYY-MM-DD`. Adds `checkedIn` to each Habit. It does not change the date the Streak is computed for |
+
+**Returns**: `{ success: true, data: Habit[], today, timeZone, vacation }`. Each Habit has `id`,
+`title`, `description`, `emoji`, `status`, `goalId`, `orderNum`, `streak` and `longestStreak`
+(and `checkedIn` with `date`). Streaks skip Frozen days and Vacation days.
+
+`vacation` is the Vacation covering `today`, as `{ id, title, startDate, endDate }`, or `null`
+when today is not inside one. It is one field for the whole response, because a Vacation applies
+to every Habit.
+
+#### `focus_list_check_ins`
+List Check-ins in a date range, so a missed day can be told from a Frozen day or a Vacation day.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `from` | `string` | **Yes** | First local date `YYYY-MM-DD`, included |
+| `to` | `string` | **Yes** | Last local date `YYYY-MM-DD`, included. At most 366 days from `from` |
+| `habitIds` | `string[]` | No | Only Check-ins and Freeze periods of these Habits |
+| `status` | `string` or `string[]` | No | Only Habits with this status |
+
+**Returns**: `{ success: true, checkIns, freezePeriods, vacations }`.
+- `checkIns`: `{ habitId, date }`.
+- `freezePeriods`: the Freeze periods of the listed Habits overlapping the range, as
+  `{ habitId, startDate, endDate }` (`endDate` is `null` while the Habit is still Frozen).
+- `vacations`: the Vacations overlapping the range, as `{ id, title, startDate, endDate }`. A
+  Vacation applies to every Habit, so `habitIds` and `status` never narrow `vacations`.
+
+A day with no Check-in is a **missed day** only if it is in neither a Freeze period of that Habit
+nor a Vacation. A Check-in on a skipped day still counts.
+
+### Vacation Tools
+
+A Vacation is one date range, such as a trip, that applies to **every** Habit at once. On Vacation
+days a Streak neither counts a miss nor breaks, as on a Frozen day, and a Check-in on one still
+counts. A Vacation never changes a Habit's status and creates no Freeze period.
+
+**The rules (create and update):** dates are local calendar dates `YYYY-MM-DD`, both required on
+create, and any date is allowed, past or future. `endDate` must not be before `startDate`; a
+one-day Vacation has the same start and end. Vacations must not overlap: the error names the
+existing Vacation by title and dates. A Vacation may start the day after another ends. A refused
+call saves nothing.
+
+#### `focus_create_vacation`
+Create a Vacation.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `title` | `string` or `null` | No | 1–100 characters, e.g. `"Chiang Mai"`. Omitted or `null`: no title |
+| `startDate` | `string` | **Yes** | First day, local date `YYYY-MM-DD` |
+| `endDate` | `string` | **Yes** | Last day, included, local date `YYYY-MM-DD` |
+
+**Returns**: `{ success: true, data: { id, title, startDate, endDate } }`. `title` is `null` when none was given.
+
+#### `focus_list_vacations`
+List Vacations overlapping a range, ordered by `startDate`.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `from` | `string` | No | First local date `YYYY-MM-DD` of the range, included. Omitted: no lower bound |
+| `to` | `string` | No | Last local date `YYYY-MM-DD` of the range, included. Omitted: no upper bound |
+
+With neither, every Vacation is returned. `from` after `to` is an error.
+
+**Returns**: `{ success: true, data: Vacation[] }`, each `{ id, title, startDate, endDate }`.
+
+#### `focus_update_vacation`
+Update a Vacation by id. Partial.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `id` | `string` | **Yes** | Vacation id, from `focus_list_vacations` |
+| `title` | `string` or `null` | No | New title. `null` clears it. Omitted leaves it unchanged |
+| `startDate` | `string` | No | New first day. Omitted leaves it unchanged |
+| `endDate` | `string` | No | New last day. Omitted leaves it unchanged |
+
+The date and overlap rules apply to the resulting range, so moving only `endDate` is checked
+against the existing `startDate`. Streaks change on the next read. Sending only `id` is a no-op
+that returns the current Vacation.
+
+**Returns**: `{ success: true, data: { id, title, startDate, endDate } }`.
+
+#### `focus_delete_vacation`
+Delete one Vacation. Its days stop being skipped: a Habit's missed days inside it break its Streak
+on the next read. Ask the user first.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `id` | `string` | **Yes** | Vacation id |
+
+**Returns**: `{ success: true, id: string }`
+
 ### Activity Tools
 
 #### `focus_list_actions`
@@ -209,7 +318,7 @@ List activity log entries.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `actorType` | `string` | No | `"user"` or `"agent"` |
-| `entityType` | `string` | No | `"task"`, `"project"`, `"goal"`, `"milestone"`, or `"habit"` |
+| `entityType` | `string` | No | `"task"`, `"project"`, `"goal"`, `"milestone"`, `"habit"`, or `"vacation"` |
 | `entityId` | `string` | No | Specific entity UUID |
 | `limit` | `number` | No | 1–100 (default: 50) |
 

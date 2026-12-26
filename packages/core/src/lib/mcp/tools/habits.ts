@@ -25,6 +25,7 @@ import {
 } from "../../habits";
 import { MAX_MCP_CHECK_IN_RANGE_DAYS } from "../../local-dates";
 import { InvalidTimeZoneError, userTodayNow } from "../../user-time-zone";
+import { readVacations } from "../../vacations";
 import type { MCPResponse, MCPToolHandler } from "../types";
 
 const DATES =
@@ -188,8 +189,14 @@ export const handleListHabits: MCPToolHandler<
 							(c) => c.habitId,
 						),
 					);
+		// A Vacation covers every Habit, so it is one field beside the list.
+		const [vacation = null] = await readVacations(userId, {
+			from: today,
+			to: today,
+		});
 
 		return ok({
+			vacation,
 			data: habits.map((h) => ({
 				id: h.id,
 				title: h.title,
@@ -354,13 +361,15 @@ export const handleListCheckIns: MCPToolHandler<
 
 		const checkIns = await readCheckIns(userId, range.data, ids);
 		const freezePeriods = await readFreezePeriods(userId, range.data, ids);
-		return ok({ checkIns, freezePeriods });
+		// Vacations apply to every Habit, so the Habit filters do not narrow them.
+		const vacations = await readVacations(userId, range.data);
+		return ok({ checkIns, freezePeriods, vacations });
 	});
 
 export const habitTools = [
 	{
 		name: "focus_list_habits",
-		description: `List Habits, optionally by status, in the user's Habit order (orderNum ascending). Each Habit has id, title, description, emoji, status (working, frozen, archived), goalId (the Goal link), orderNum, streak (current Streak) and longestStreak (Longest streak). The Streak is computed as of today in the server's user timezone, and the response returns that \`today\` and \`timeZone\`. Pass \`date\` to also get \`checkedIn\`: whether a Check-in exists on that date. ${DATES}`,
+		description: `List Habits, optionally by status, in the user's Habit order (orderNum ascending). Each Habit has id, title, description, emoji, status (working, frozen, archived), goalId (the Goal link), orderNum, streak (current Streak) and longestStreak (Longest streak). The Streak is computed as of today in the server's user timezone, and the response returns that \`today\` and \`timeZone\`. Streaks skip Frozen days and Vacation days. The response also has \`vacation\`: the Vacation covering today as { id, title, startDate, endDate }, or null. Pass \`date\` to also get \`checkedIn\`: whether a Check-in exists on that date. ${DATES}`,
 		schema: listHabitsSchema,
 		handler: handleListHabits,
 	},
@@ -398,7 +407,7 @@ export const habitTools = [
 	},
 	{
 		name: "focus_list_check_ins",
-		description: `List Check-ins from \`from\` to \`to\` (both required, both included, at most ${MAX_MCP_CHECK_IN_RANGE_DAYS} days). Returns checkIns as { habitId, date } and the Freeze periods of the listed Habits that overlap the range ({ habitId, startDate, endDate }, endDate null while still Frozen), so a missed day can be told from a Frozen day. Narrow it with habitIds and/or status. ${DATES}`,
+		description: `List Check-ins from \`from\` to \`to\` (both required, both included, at most ${MAX_MCP_CHECK_IN_RANGE_DAYS} days). Returns checkIns as { habitId, date } and the Freeze periods of the listed Habits that overlap the range ({ habitId, startDate, endDate }, endDate null while still Frozen), so a missed day can be told from a Frozen day. It also returns \`vacations\`: every Vacation overlapping the range as { id, title, startDate, endDate }, which apply to every Habit, so a missed day can be told from a Vacation day. Narrow the Check-ins and Freeze periods with habitIds and/or status; Vacations are never narrowed. ${DATES}`,
 		schema: listCheckInsSchema,
 		handler: handleListCheckIns,
 	},

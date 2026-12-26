@@ -12,6 +12,7 @@ import {
 	milestones,
 	projects,
 	user,
+	vacations,
 } from "../schema";
 
 function foreignKeyTo(
@@ -190,5 +191,47 @@ describe("Milestone link schema", () => {
 			)
 			.sort();
 		expect(unique).toEqual(["milestone_id,goal_id", "milestone_id,project_id"]);
+	});
+});
+
+describe("Vacation schema", () => {
+	const columns = () =>
+		Object.fromEntries(
+			getTableConfig(vacations).columns.map((c) => [c.name, c]),
+		);
+
+	it("requires an owner, a start date and an end date, and keeps the title optional", () => {
+		const cols = columns();
+		expect(cols.user_id.notNull).toBe(true);
+		expect(cols.start_date.notNull).toBe(true);
+		expect(cols.end_date.notNull).toBe(true);
+		expect(cols.title.notNull).toBe(false);
+	});
+
+	it("stores local dates as plain date strings, not timestamps", () => {
+		const cols = columns();
+		for (const name of ["start_date", "end_date"]) {
+			expect(cols[name].dataType).toBe("string");
+			expect(cols[name].getSQLType()).toBe("date");
+		}
+	});
+
+	it("is removed with the user and is tied to no Habit", () => {
+		const found = foreignKeyTo(vacations, "user_id");
+		expect(found?.ref.foreignTable).toBe(user);
+		expect(found?.fk.onDelete).toBe("cascade");
+		expect(foreignKeyTo(vacations, "habit_id")).toBeUndefined();
+	});
+
+	it("refuses an end date before the start date in the database too", () => {
+		expect(
+			getTableConfig(vacations).checks.find(
+				(c) => c.name === "vacations_dates_check",
+			),
+		).toBeDefined();
+	});
+
+	it("adds vacation to the activity log entity types", () => {
+		expect(entityTypeEnum.enumValues).toContain("vacation");
 	});
 });

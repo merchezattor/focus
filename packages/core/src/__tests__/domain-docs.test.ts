@@ -17,8 +17,21 @@ describe("GLOSSARY.md (habits)", () => {
 		"Streak",
 		"Longest streak",
 		"Freeze period",
+		"Vacation",
 	])("defines %s", (term) => {
 		expect(glossary).toContain(`**${term}**\n`);
+	});
+
+	it("defines a Vacation as one range for every Habit that never changes a status", () => {
+		expect(glossary).toMatch(
+			/\*\*Vacation\*\*\n[^\n]*every Habit[^\n]*\n?[^\n]*status/,
+		);
+	});
+
+	it("says a Streak skips Vacation days", () => {
+		expect(glossary).toMatch(
+			/\*\*Streak\*\*\n[^\n]*Vacation days[^\n]*skipped/,
+		);
 	});
 
 	it("widens Working, Frozen and Archived to projects and habits", () => {
@@ -88,6 +101,47 @@ describe("ADR 0001 (amended for Milestone links)", () => {
 	});
 });
 
+describe("ADR 0009", () => {
+	const adr = read("docs/adr/0009-vacations-are-their-own-record.md");
+
+	it("has Context, Decision, Consequences and Alternatives rejected", () => {
+		expect(adr).toMatch(/^# 0009\. Vacations are their own record$/m);
+		expect(adr).toMatch(/^## Context$/m);
+		expect(adr).toMatch(/^## Decision$/m);
+		expect(adr).toMatch(/^## Consequences$/m);
+		expect(adr).toMatch(/^## Alternatives rejected$/m);
+	});
+
+	it("records one shared record, not per-Habit Freeze periods, and why", () => {
+		expect(adr).toContain("`vacations`");
+		expect(adr).toMatch(/not per-Habit Freeze periods/i);
+		expect(adr).toMatch(/edit the dates once/i);
+		expect(adr).toMatch(/added (in the middle of|during|mid)/i);
+	});
+
+	it("records that status is never flipped and no Freeze period is created", () => {
+		expect(adr).toMatch(/never sets a Habit to Frozen/);
+		expect(adr).toMatch(/no Freeze period/i);
+	});
+
+	it("records MCP-only creation as an experiment, with the Habits page dialog as the fallback", () => {
+		expect(adr).toMatch(/MCP/);
+		expect(adr).toMatch(/agent-first experiment/i);
+		expect(adr).toMatch(/dialog on the Habits page/);
+		expect(adr).toMatch(/fallback/i);
+	});
+
+	it("records the overlap, adjacency and date rules", () => {
+		expect(adr).toMatch(/overlap[^\n]*refused/i);
+		expect(adr).toMatch(/adjacent/i);
+		expect(adr).toMatch(/local calendar dates/i);
+	});
+
+	it("amends ADR 0006 §4", () => {
+		expect(adr).toContain("0006");
+	});
+});
+
 describe("ADR 0006", () => {
 	const adr = read(
 		"docs/adr/0006-habit-freeze-periods-are-their-own-record.md",
@@ -99,6 +153,20 @@ describe("ADR 0006", () => {
 		expect(adr).toMatch(/^## Alternatives rejected$/m);
 		expect(adr).toContain("activity log");
 		expect(adr).toMatch(/skip.*Check-in/i);
+	});
+
+	it("says in §4 that Streak math reads Check-ins, Freeze periods and Vacations, pointing at ADR 0009", () => {
+		expect(adr).toMatch(
+			/^4\. Streak math reads only Check-ins, Freeze periods and Vacations[^\n]*ADR 0009[^\n]*Amendment 2026-12-26/m,
+		);
+	});
+
+	it("has an Amendment 2026-12-26 saying a Vacation touches no status and no Freeze period", () => {
+		expect(adr).toMatch(/^## Amendment 2026-12-26: Vacations$/m);
+		const amendment = adr.slice(adr.indexOf("## Amendment 2026-12-26"));
+		expect(amendment).toContain("Vacations");
+		expect(amendment).toMatch(/never[^\n]*Freeze period/i);
+		expect(amendment).toContain("ADR 0009");
 	});
 
 	it("amends §3: MCP today comes from FOCUS_TIMEZONE, default Asia/Bangkok", () => {

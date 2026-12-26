@@ -16,7 +16,13 @@ export type ActionType =
 	| "check_in"
 	| "undo_check_in";
 
-export type EntityType = "task" | "project" | "goal" | "milestone" | "habit";
+export type EntityType =
+	| "task"
+	| "project"
+	| "goal"
+	| "milestone"
+	| "habit"
+	| "vacation";
 
 export type ActorType = "user" | "agent" | "system";
 

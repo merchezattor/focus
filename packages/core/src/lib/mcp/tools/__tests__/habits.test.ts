@@ -637,7 +637,12 @@ describe("focus_list_habits", () => {
 		]);
 		const expected = streakForStatus(
 			"working",
-			computeStreak({ checkIns, freezePeriods: freeze, today: BANGKOK_TODAY }),
+			computeStreak({
+				checkIns,
+				freezePeriods: freeze,
+				vacations: [],
+				today: BANGKOK_TODAY,
+			}),
 		);
 		const result = await handleListHabits({}, agent);
 		expect(body(result).data[0]).toMatchObject({
@@ -664,6 +669,87 @@ describe("focus_list_habits", () => {
 		expect(body(await handleListHabits({}, agent)).data[0]).toMatchObject({
 			streak: 4,
 			longestStreak: 4,
+		});
+	});
+
+	it("keeps the Streak through a Vacation", async () => {
+		// Checked in 2026-12-08..09, on Vacation 12-10..12-19, again 12-20..22.
+		useDb([
+			[working],
+			streakRows(),
+			days(HABIT_ID, "2026-12-08", "2026-12-09", "2026-12-20", "2026-12-21"),
+			[],
+			[{ startDate: "2026-12-10", endDate: "2026-12-19" }],
+			[],
+		]);
+		expect(body(await handleListHabits({}, agent)).data[0]).toMatchObject({
+			streak: 4,
+			longestStreak: 4,
+		});
+	});
+
+	describe("the Vacation covering today", () => {
+		const vacationRow = (startDate: string, endDate: string) => ({
+			id: "v1",
+			userId: USER,
+			title: "Chiang Mai",
+			startDate,
+			endDate,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+
+		it("returns the Vacation covering today in Bangkok, though UTC is a day earlier", async () => {
+			// Today is 2026-12-22 in Bangkok, 2026-12-21 in UTC.
+			useDb([
+				[working],
+				streakRows(),
+				[],
+				[],
+				[],
+				[vacationRow("2026-12-22", "2026-12-30")],
+			]);
+			const result = body(await handleListHabits({}, agent));
+			expect(result.vacation).toEqual({
+				id: "v1",
+				title: "Chiang Mai",
+				startDate: "2026-12-22",
+				endDate: "2026-12-30",
+			});
+		});
+
+		it("returns vacation null when today is not in a Vacation", async () => {
+			useDb([
+				[working],
+				streakRows(),
+				[],
+				[],
+				[],
+				[
+					vacationRow("2026-12-10", "2026-12-21"),
+					vacationRow("2026-12-23", "2026-12-25"),
+				],
+			]);
+			expect(body(await handleListHabits({}, agent)).vacation).toBeNull();
+		});
+
+		it("returns vacation null when the user has no Vacation", async () => {
+			useDb([[working], streakRows(), [], [], [], []]);
+			expect(body(await handleListHabits({}, agent)).vacation).toBeNull();
+		});
+
+		it("asks for the Vacation covering today, scoped to the caller", async () => {
+			const queries = useDb([[working], streakRows(), [], [], [], []]);
+			await handleListHabits({}, agent);
+			const last = queries[queries.length - 1];
+			expect(`${last.op} ${last.table}`).toBe("select vacations");
+			expectScopedToUser(last);
+		});
+
+		it("describes the vacation field", () => {
+			const list = habitTools.find((t) => t.name === "focus_list_habits");
+			expect(list?.description).toContain("vacation");
+			expect(list?.description).toContain("Vacation");
 		});
 	});
 
@@ -719,14 +805,16 @@ describe("focus_list_habits", () => {
 			],
 			days(HABIT_ID, "2026-12-20", "2026-12-21", "2026-12-22"),
 			[],
+			[],
 			days(HABIT_ID, "2026-12-01"),
+			[],
 		]);
 		const result = await handleListHabits({ date: "2026-12-01" }, agent);
 		const data = body(result).data;
 		expect(data[0]).toMatchObject({ id: HABIT_ID, checkedIn: true, streak: 3 });
 		expect(data[1]).toMatchObject({ id: OTHER_HABIT, checkedIn: false });
 		// The date only narrows the extra read, not the Streak.
-		expect(queries[4].params).toEqual(
+		expect(queries[5].params).toEqual(
 			expect.arrayContaining(["2026-12-01", "2026-12-01"]),
 		);
 		expect(body(result).today).toBe(BANGKOK_TODAY);
@@ -764,13 +852,85 @@ describe("focus_list_check_ins", () => {
 			{ habitId: HABIT_ID, startDate: "2026-11-20", endDate: "2026-12-03" },
 			{ habitId: OTHER_HABIT, startDate: "2026-12-20", endDate: null },
 		];
-		const queries = useDb([checkIns, freezePeriods]);
+		const queries = useDb([checkIns, freezePeriods, []]);
 		const result = await handleListCheckIns(range, agent);
-		expect(body(result)).toEqual({ success: true, checkIns, freezePeriods });
+		expect(body(result)).toEqual({
+			success: true,
+			checkIns,
+			freezePeriods,
+			vacations: [],
+		});
 		expect(ops(queries)).toEqual([
 			"select habit_check_ins",
 			"select habit_freeze_periods",
+			"select vacations",
 		]);
+	});
+
+	describe("Vacations", () => {
+		const vacationRow = (id: string, startDate: string, endDate: string) => ({
+			id,
+			userId: USER,
+			title: id === "v1" ? "Chiang Mai" : null,
+			startDate,
+			endDate,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+
+		it("returns the Vacations overlapping the range as { id, title, startDate, endDate }", async () => {
+			useDb([
+				[],
+				[],
+				[
+					vacationRow("v0", "2026-11-01", "2026-11-30"),
+					vacationRow("v1", "2026-11-28", "2026-12-02"),
+					vacationRow("v2", "2026-12-31", "2027-01-04"),
+					vacationRow("v3", "2027-01-01", "2027-01-04"),
+				],
+			]);
+			const result = body(await handleListCheckIns(range, agent));
+			expect(result.vacations).toEqual([
+				{
+					id: "v1",
+					title: "Chiang Mai",
+					startDate: "2026-11-28",
+					endDate: "2026-12-02",
+				},
+				{
+					id: "v2",
+					title: null,
+					startDate: "2026-12-31",
+					endDate: "2027-01-04",
+				},
+			]);
+		});
+
+		it("does not narrow Vacations by habitIds or status", async () => {
+			const queries = useDb([
+				[habitRow()],
+				[],
+				[],
+				[vacationRow("v1", "2026-12-10", "2026-12-12")],
+			]);
+			const result = body(
+				await handleListCheckIns(
+					{ ...range, habitIds: [HABIT_ID], status: "working" },
+					agent,
+				),
+			);
+			expect(result.vacations).toHaveLength(1);
+			const last = queries[queries.length - 1];
+			expect(`${last.op} ${last.table}`).toBe("select vacations");
+			expectScopedToUser(last);
+			expect(last.where).not.toContain("habit_id");
+		});
+
+		it("says in the tool description that vacations apply to every Habit", () => {
+			const list = habitTools.find((t) => t.name === "focus_list_check_ins");
+			expect(list?.description).toContain("vacations");
+			expect(list?.description).toContain("Vacation day");
+		});
 	});
 
 	it("filters Check-ins and Freeze periods by Habit id", async () => {
@@ -897,7 +1057,7 @@ describe("every Habit tool is scoped to the token's user", () => {
 		[
 			"focus_list_habits",
 			() => handleListHabits({ date: "2026-12-01" }, agent),
-			[[habitRow()], [{ id: HABIT_ID, status: "working" }], [], [], []],
+			[[habitRow()], [{ id: HABIT_ID, status: "working" }], [], [], [], [], []],
 		],
 		[
 			"focus_create_habit",
