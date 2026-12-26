@@ -11,6 +11,7 @@ import {
 	createVacation,
 	deleteVacation,
 	describeVacation,
+	endsBeforeStart,
 	findOverlappingVacation,
 	overlapsRange,
 	readVacations,
@@ -18,16 +19,15 @@ import {
 	VacationDatesError,
 	VacationNotFoundError,
 	VacationOverlapError,
-	vacationDatesError,
 } from "../vacations";
 
 const USER = "user-123";
-const TRIP = "11111111-1111-4111-8111-111111111111";
+const VACATION_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 
 function row(overrides: Record<string, unknown> = {}) {
 	return {
-		id: TRIP,
+		id: VACATION_ID,
 		userId: USER,
 		title: "Chiang Mai",
 		startDate: "2026-12-10",
@@ -61,56 +61,59 @@ beforeEach(() => {
 	vi.clearAllMocks();
 });
 
-describe("vacationDatesError", () => {
-	it("refuses an end date before the start date, naming both", () => {
-		const message = vacationDatesError("2026-12-10", "2026-12-09");
-		expect(message).toContain("2026-12-09");
-		expect(message).toContain("2026-12-10");
+describe("endsBeforeStart", () => {
+	it("is true for an end date before the start date", () => {
+		expect(endsBeforeStart("2026-12-10", "2026-12-09")).toBe(true);
 	});
 
-	it("allows a one-day Vacation", () => {
-		expect(vacationDatesError("2026-12-10", "2026-12-10")).toBeNull();
+	it("names both dates in the error a refused range throws", () => {
+		const message = new VacationDatesError("2026-12-10", "2026-12-09").message;
+		expect(message).toBe("endDate 2026-12-09 is before startDate 2026-12-10");
 	});
 
-	it("allows past and future dates: a forgotten trip can be backfilled", () => {
-		expect(vacationDatesError("2024-01-01", "2024-01-05")).toBeNull();
-		expect(vacationDatesError("2031-01-01", "2031-01-05")).toBeNull();
+	it("is false for a one-day Vacation", () => {
+		expect(endsBeforeStart("2026-12-10", "2026-12-10")).toBe(false);
+	});
+
+	it("is false for past and future ranges: a forgotten trip can be backfilled", () => {
+		expect(endsBeforeStart("2024-01-01", "2024-01-05")).toBe(false);
+		expect(endsBeforeStart("2031-01-01", "2031-01-05")).toBe(false);
 	});
 });
 
 describe("overlapsRange", () => {
-	const trip = { startDate: "2026-12-10", endDate: "2026-12-20" };
+	const vacation = { startDate: "2026-12-10", endDate: "2026-12-20" };
 
 	it("includes both bounds", () => {
-		expect(overlapsRange(trip, { from: "2026-12-20", to: "2026-12-25" })).toBe(
-			true,
-		);
-		expect(overlapsRange(trip, { from: "2026-12-01", to: "2026-12-10" })).toBe(
-			true,
-		);
+		expect(
+			overlapsRange(vacation, { from: "2026-12-20", to: "2026-12-25" }),
+		).toBe(true);
+		expect(
+			overlapsRange(vacation, { from: "2026-12-01", to: "2026-12-10" }),
+		).toBe(true);
 	});
 
 	it("excludes a range that ends the day before or starts the day after", () => {
-		expect(overlapsRange(trip, { from: "2026-12-01", to: "2026-12-09" })).toBe(
-			false,
-		);
-		expect(overlapsRange(trip, { from: "2026-12-21", to: "2026-12-25" })).toBe(
-			false,
-		);
+		expect(
+			overlapsRange(vacation, { from: "2026-12-01", to: "2026-12-09" }),
+		).toBe(false);
+		expect(
+			overlapsRange(vacation, { from: "2026-12-21", to: "2026-12-25" }),
+		).toBe(false);
 	});
 
 	it("treats a missing bound as open", () => {
-		expect(overlapsRange(trip, {})).toBe(true);
-		expect(overlapsRange(trip, { from: "2026-12-21" })).toBe(false);
-		expect(overlapsRange(trip, { to: "2026-12-09" })).toBe(false);
-		expect(overlapsRange(trip, { to: "2026-12-10" })).toBe(true);
+		expect(overlapsRange(vacation, {})).toBe(true);
+		expect(overlapsRange(vacation, { from: "2026-12-21" })).toBe(false);
+		expect(overlapsRange(vacation, { to: "2026-12-09" })).toBe(false);
+		expect(overlapsRange(vacation, { to: "2026-12-10" })).toBe(true);
 	});
 });
 
 describe("findOverlappingVacation", () => {
 	const existing = [
 		{
-			id: TRIP,
+			id: VACATION_ID,
 			title: "Chiang Mai",
 			startDate: "2026-12-10",
 			endDate: "2026-12-20",
@@ -149,7 +152,7 @@ describe("findOverlappingVacation", () => {
 			findOverlappingVacation(
 				{ startDate: "2026-12-12", endDate: "2026-12-18" },
 				existing,
-				TRIP,
+				VACATION_ID,
 			),
 		).toBeUndefined();
 	});
@@ -159,23 +162,23 @@ describe("describeVacation", () => {
 	it("names a titled Vacation by title and dates", () => {
 		expect(
 			describeVacation({
-				id: TRIP,
+				id: VACATION_ID,
 				title: "Chiang Mai",
 				startDate: "2026-12-10",
 				endDate: "2026-12-20",
 			}),
-		).toBe(`"Chiang Mai" (2026-12-10 to 2026-12-20, id ${TRIP})`);
+		).toBe(`"Chiang Mai" (2026-12-10 to 2026-12-20, id ${VACATION_ID})`);
 	});
 
 	it("names an untitled Vacation by its dates", () => {
 		expect(
 			describeVacation({
-				id: TRIP,
+				id: VACATION_ID,
 				title: null,
 				startDate: "2026-12-10",
 				endDate: "2026-12-20",
 			}),
-		).toBe(`(2026-12-10 to 2026-12-20, id ${TRIP})`);
+		).toBe(`(2026-12-10 to 2026-12-20, id ${VACATION_ID})`);
 	});
 });
 
@@ -188,7 +191,7 @@ describe("readVacations", () => {
 		expect(queries[0].orderBy).toBe('"vacations"."start_date" asc');
 		expect(result).toEqual([
 			{
-				id: TRIP,
+				id: VACATION_ID,
 				title: "Chiang Mai",
 				startDate: "2026-12-10",
 				endDate: "2026-12-20",
@@ -240,13 +243,23 @@ describe("createVacation", () => {
 			startDate: "2026-12-10",
 			endDate: "2026-12-20",
 		});
-		expect(result).toEqual({ id: TRIP, ...input });
+		expect(result).toEqual({ id: VACATION_ID, ...input });
 	});
 
 	it("stores no title as null", async () => {
 		const queries = useDb([[], [row({ title: null })]]);
 		const result = await createVacation(
 			{ startDate: "2026-12-10", endDate: "2026-12-20" },
+			USER,
+		);
+		expect(queries[1].values).toMatchObject({ title: null });
+		expect(result.title).toBeNull();
+	});
+
+	it("takes title null as no title, stored and returned as null", async () => {
+		const queries = useDb([[], [row({ title: null })]]);
+		const result = await createVacation(
+			{ title: null, startDate: "2026-12-10", endDate: "2026-12-20" },
 			USER,
 		);
 		expect(queries[1].values).toMatchObject({ title: null });
@@ -272,7 +285,7 @@ describe("createVacation", () => {
 		});
 	});
 
-	it("allows a past and a future trip", async () => {
+	it("allows a past and a future Vacation", async () => {
 		const queries = useDb([[], [row()], [row()], [row()]]);
 		await createVacation(
 			{ startDate: "2025-01-01", endDate: "2025-01-05" },
@@ -310,6 +323,18 @@ describe("createVacation", () => {
 		expect(error.message).not.toContain("null");
 	});
 
+	it("words the overlap error without a final period, so a caller can add a sentence", async () => {
+		useDb([[row()]]);
+		const error = await createVacation(
+			{ startDate: "2026-12-15", endDate: "2026-12-16" },
+			USER,
+		).catch((e) => e);
+		expect(error.message).toBe(
+			`The dates overlap the existing Vacation "Chiang Mai" (2026-12-10 to 2026-12-20, id ${VACATION_ID}). ` +
+				"Change that one, or pick dates that do not touch it: a Vacation may start the day after another ends",
+		);
+	});
+
 	it("allows a Vacation that starts the day after another ends, or ends the day before one starts", async () => {
 		const queries = useDb([[row()], [row()], [row()], [row()]]);
 		await createVacation(
@@ -328,7 +353,7 @@ describe("createVacation", () => {
 		await createVacation(input, USER, "agent", "hermes");
 		expect(logAction).toHaveBeenCalledWith(
 			expect.objectContaining({
-				entityId: TRIP,
+				entityId: VACATION_ID,
 				entityType: "vacation",
 				actorType: "agent",
 				actionType: "create",
@@ -340,9 +365,36 @@ describe("createVacation", () => {
 });
 
 describe("updateVacation", () => {
+	it("returns the current Vacation unchanged when no field is given, writing and logging nothing", async () => {
+		const queries = useDb([[row()]]);
+		const result = await updateVacation(VACATION_ID, {}, USER, "agent");
+		expect(result).toEqual({
+			id: VACATION_ID,
+			title: "Chiang Mai",
+			startDate: "2026-12-10",
+			endDate: "2026-12-20",
+		});
+		expect(ops(queries)).toEqual(["select vacations"]);
+		expect(logAction).not.toHaveBeenCalled();
+	});
+
+	it("still reports an unknown Vacation as not found when no field is given", async () => {
+		useDb([[]]);
+		await expect(updateVacation(OTHER, {}, USER)).rejects.toBeInstanceOf(
+			VacationNotFoundError,
+		);
+	});
+
+	it("treats title null as a field: it clears the title and logs", async () => {
+		const queries = useDb([[row()], [row({ title: null })]]);
+		await updateVacation(VACATION_ID, { title: null }, USER);
+		expect(ops(queries)).toEqual(["select vacations", "update vacations"]);
+		expect(logAction).toHaveBeenCalledTimes(1);
+	});
+
 	it("keeps an omitted field", async () => {
 		const queries = useDb([[row()], [row({ endDate: "2026-12-22" })]]);
-		await updateVacation(TRIP, { endDate: "2026-12-22" }, USER);
+		await updateVacation(VACATION_ID, { endDate: "2026-12-22" }, USER);
 		expect(queries[1].values).toMatchObject({
 			title: "Chiang Mai",
 			startDate: "2026-12-10",
@@ -352,7 +404,7 @@ describe("updateVacation", () => {
 
 	it("clears the title with null", async () => {
 		const queries = useDb([[row()], [row({ title: null })]]);
-		const result = await updateVacation(TRIP, { title: null }, USER);
+		const result = await updateVacation(VACATION_ID, { title: null }, USER);
 		expect(queries[1].values).toMatchObject({
 			title: null,
 			startDate: "2026-12-10",
@@ -363,21 +415,21 @@ describe("updateVacation", () => {
 
 	it("sets the title", async () => {
 		const queries = useDb([[row({ title: null })], [row()]]);
-		await updateVacation(TRIP, { title: "Chiang Mai" }, USER);
+		await updateVacation(VACATION_ID, { title: "Chiang Mai" }, USER);
 		expect(queries[1].values).toMatchObject({ title: "Chiang Mai" });
 	});
 
 	it("scopes the read and the write to the caller, by id and owner", async () => {
 		const queries = useDb([[row()], [row()]]);
-		await updateVacation(TRIP, { title: "x" }, USER);
+		await updateVacation(VACATION_ID, { title: "x" }, USER);
 		for (const q of queries) expectScopedToUser(q);
-		expect(queries[1].params).toContain(TRIP);
+		expect(queries[1].params).toContain(VACATION_ID);
 	});
 
 	it("refuses a result whose end date is before its start date, writing nothing", async () => {
 		const queries = useDb([[row()]]);
 		await expect(
-			updateVacation(TRIP, { endDate: "2026-12-09" }, USER),
+			updateVacation(VACATION_ID, { endDate: "2026-12-09" }, USER),
 		).rejects.toBeInstanceOf(VacationDatesError);
 		expect(queries.some((q) => q.op === "update")).toBe(false);
 		expect(logAction).not.toHaveBeenCalled();
@@ -386,7 +438,7 @@ describe("updateVacation", () => {
 	it("does not overlap the Vacation itself", async () => {
 		useDb([[row()], [row({ startDate: "2026-12-12" })]]);
 		await expect(
-			updateVacation(TRIP, { startDate: "2026-12-12" }, USER),
+			updateVacation(VACATION_ID, { startDate: "2026-12-12" }, USER),
 		).resolves.toMatchObject({ startDate: "2026-12-12" });
 	});
 
@@ -403,7 +455,7 @@ describe("updateVacation", () => {
 			],
 		]);
 		const error = await updateVacation(
-			TRIP,
+			VACATION_ID,
 			{ endDate: "2026-12-26" },
 			USER,
 		).catch((e) => e);
@@ -421,7 +473,7 @@ describe("updateVacation", () => {
 			[row({ endDate: "2026-12-24" })],
 		]);
 		await expect(
-			updateVacation(TRIP, { endDate: "2026-12-24" }, USER),
+			updateVacation(VACATION_ID, { endDate: "2026-12-24" }, USER),
 		).resolves.toMatchObject({ endDate: "2026-12-24" });
 	});
 
@@ -436,10 +488,10 @@ describe("updateVacation", () => {
 
 	it("logs a vacation update", async () => {
 		useDb([[row()], [row({ title: null })]]);
-		await updateVacation(TRIP, { title: null }, USER, "agent", "hermes");
+		await updateVacation(VACATION_ID, { title: null }, USER, "agent", "hermes");
 		expect(logAction).toHaveBeenCalledWith(
 			expect.objectContaining({
-				entityId: TRIP,
+				entityId: VACATION_ID,
 				entityType: "vacation",
 				actionType: "update",
 				changes: { title: null },
@@ -451,13 +503,13 @@ describe("updateVacation", () => {
 describe("deleteVacation", () => {
 	it("deletes one Vacation by id and owner and logs it", async () => {
 		const queries = useDb([[row()]]);
-		await deleteVacation(TRIP, USER, "agent", "hermes");
+		await deleteVacation(VACATION_ID, USER, "agent", "hermes");
 		expect(ops(queries)).toEqual(["delete vacations"]);
 		expectScopedToUser(queries[0]);
-		expect(queries[0].params).toContain(TRIP);
+		expect(queries[0].params).toContain(VACATION_ID);
 		expect(logAction).toHaveBeenCalledWith(
 			expect.objectContaining({
-				entityId: TRIP,
+				entityId: VACATION_ID,
 				entityType: "vacation",
 				actionType: "delete",
 				metadata: { title: "Chiang Mai", tokenName: "hermes" },

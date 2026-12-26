@@ -44,14 +44,14 @@ export function computeStreak(input: {
 		start: dayNumber(p.startDate),
 		end: p.endDate === null ? Number.POSITIVE_INFINITY : dayNumber(p.endDate),
 	}));
-	const trips = input.vacations.map((v) => ({
+	const vacationRanges = input.vacations.map((v) => ({
 		start: dayNumber(v.startDate),
 		end: dayNumber(v.endDate),
 	}));
 	// A day in a Freeze period, a Vacation or both is skipped, once.
 	const isSkipped = (day: number) =>
 		periods.some((p) => day >= p.start && day <= p.end) ||
-		trips.some((v) => day >= v.start && day <= v.end);
+		vacationRanges.some((v) => day >= v.start && day <= v.end);
 
 	let run = 0;
 	let longestStreak = 0;

@@ -37,7 +37,8 @@ export class VacationOverlapError extends Error {
 		super(
 			`The dates overlap the existing Vacation ${describeVacation(existing)}. ` +
 				"Change that one, or pick dates that do not touch it: " +
-				"a Vacation may start the day after another ends.",
+				// No final period: a caller may append a sentence of its own.
+				"a Vacation may start the day after another ends",
 		);
 		this.name = "VacationOverlapError";
 	}
@@ -49,14 +50,9 @@ export function describeVacation(v: Vacation): string {
 	return v.title ? `"${v.title}" (${dates})` : `(${dates})`;
 }
 
-/** The message for a range that ends before it starts, else null. Start = end is allowed. */
-export function vacationDatesError(
-	startDate: string,
-	endDate: string,
-): string | null {
-	return endDate < startDate
-		? new VacationDatesError(startDate, endDate).message
-		: null;
+/** True when the range ends before it starts. Start equal to end is a one-day Vacation. */
+export function endsBeforeStart(startDate: string, endDate: string): boolean {
+	return endDate < startDate;
 }
 
 /**
@@ -118,12 +114,13 @@ export async function readVacations(
 	return all.filter((v) => overlapsRange(v, range));
 }
 
-function refuse(
+/** Throws when the range ends before it starts, or shares a day with another Vacation. */
+function assertDatesInOrderAndNoOverlap(
 	range: { startDate: string; endDate: string },
 	existing: Vacation[],
 	exceptId?: string,
 ) {
-	if (vacationDatesError(range.startDate, range.endDate)) {
+	if (endsBeforeStart(range.startDate, range.endDate)) {
 		throw new VacationDatesError(range.startDate, range.endDate);
 	}
 	const clash = findOverlappingVacation(range, existing, exceptId);
@@ -137,7 +134,7 @@ export async function createVacation(
 	tokenName?: string,
 ): Promise<Vacation> {
 	const vacation = await getDb().transaction(async (tx) => {
-		refuse(input, await selectVacations(tx, userId));
+		assertDatesInOrderAndNoOverlap(input, await selectVacations(tx, userId));
 		const now = new Date();
 		const [row] = await tx
 			.insert(vacations)
@@ -174,7 +171,8 @@ export async function createVacation(
 
 /**
  * Partial: an omitted field keeps its value, `title: null` clears the title.
- * The date and overlap rules apply to the resulting range.
+ * The date and overlap rules apply to the resulting range. With no field
+ * given it returns the current Vacation, writing and logging nothing.
  */
 export async function updateVacation(
 	id: string,
@@ -183,25 +181,34 @@ export async function updateVacation(
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<Vacation> {
-	const vacation = await getDb().transaction(async (tx) => {
+	const { vacation, changed } = await getDb().transaction(async (tx) => {
 		const all = await selectVacations(tx, userId);
 		const current = all.find((v) => v.id === id);
 		if (!current) throw new VacationNotFoundError();
+
+		if (
+			updates.title === undefined &&
+			updates.startDate === undefined &&
+			updates.endDate === undefined
+		) {
+			return { vacation: current, changed: false };
+		}
 
 		const next = {
 			title: updates.title === undefined ? current.title : updates.title,
 			startDate: updates.startDate ?? current.startDate,
 			endDate: updates.endDate ?? current.endDate,
 		};
-		refuse(next, all, id);
+		assertDatesInOrderAndNoOverlap(next, all, id);
 
 		const [row] = await tx
 			.update(vacations)
 			.set({ ...next, updatedAt: new Date() })
 			.where(and(eq(vacations.id, id), eq(vacations.userId, userId)))
 			.returning();
-		return mapDbVacation(row);
+		return { vacation: mapDbVacation(row), changed: true };
 	});
+	if (!changed) return vacation;
 
 	logAction({
 		entityId: id,

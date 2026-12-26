@@ -262,7 +262,7 @@ Create a Vacation.
 **Arguments:**
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `title` | `string` | No | 1–100 characters, e.g. `"Chiang Mai"` |
+| `title` | `string` or `null` | No | 1–100 characters, e.g. `"Chiang Mai"`. Omitted or `null`: no title |
 | `startDate` | `string` | **Yes** | First day, local date `YYYY-MM-DD` |
 | `endDate` | `string` | **Yes** | Last day, included, local date `YYYY-MM-DD` |
 

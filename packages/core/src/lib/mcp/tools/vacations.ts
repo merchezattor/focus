@@ -27,7 +27,7 @@ const vacationIdSchema = z
 
 const createVacationSchema = z.object({
 	title: createVacationInputSchema.shape.title.describe(
-		"Optional name, e.g. Chiang Mai. 1–100 characters.",
+		"Optional name, e.g. Chiang Mai. 1–100 characters. null means no title.",
 	),
 	startDate: createVacationInputSchema.shape.startDate.describe(
 		"First day of the Vacation, a local date YYYY-MM-DD. Required.",

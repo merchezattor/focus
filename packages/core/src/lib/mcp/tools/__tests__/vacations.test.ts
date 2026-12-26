@@ -19,7 +19,7 @@ import {
 } from "../vacations";
 
 const USER = "user-123";
-const TRIP = "11111111-1111-4111-8111-111111111111";
+const VACATION_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 
 const agent = {
@@ -38,7 +38,7 @@ const agent = {
 
 function row(overrides: Record<string, unknown> = {}) {
 	return {
-		id: TRIP,
+		id: VACATION_ID,
 		userId: USER,
 		title: "Chiang Mai",
 		startDate: "2026-12-10",
@@ -50,7 +50,7 @@ function row(overrides: Record<string, unknown> = {}) {
 }
 
 const shape = (overrides: Record<string, unknown> = {}) => ({
-	id: TRIP,
+	id: VACATION_ID,
 	title: "Chiang Mai",
 	startDate: "2026-12-10",
 	endDate: "2026-12-20",
@@ -159,9 +159,21 @@ describe("focus_create_vacation", () => {
 			agent,
 		);
 		expect(result.isError).toBe(true);
-		expect(text(result)).toContain("endDate 2026-12-09 is before startDate");
-		expect(text(result)).toContain("2026-12-10");
+		expect(text(result)).toBe(
+			"Error: endDate 2026-12-09 is before startDate 2026-12-10. Nothing was saved.",
+		);
 		expect(queries.some((q) => q.op === "insert")).toBe(false);
+	});
+
+	it("takes title null as no title, returned as null", async () => {
+		const queries = useDb([[], [row({ title: null })]]);
+		const result = await handleCreateVacation(
+			{ title: null, startDate: "2026-12-10", endDate: "2026-12-20" },
+			agent,
+		);
+		expect(result.isError).toBeUndefined();
+		expect(queries[1].values).toMatchObject({ title: null });
+		expect(body(result).data.title).toBeNull();
 	});
 
 	it("reports an overlap, naming the existing Vacation by title and dates", async () => {
@@ -171,8 +183,12 @@ describe("focus_create_vacation", () => {
 			agent,
 		);
 		expect(result.isError).toBe(true);
-		expect(text(result)).toContain("Chiang Mai");
-		expect(text(result)).toContain("2026-12-10 to 2026-12-20");
+		// Exactly one period between the sentences.
+		expect(text(result)).toBe(
+			`Error: The dates overlap the existing Vacation "Chiang Mai" (2026-12-10 to 2026-12-20, id ${VACATION_ID}). ` +
+				"Change that one, or pick dates that do not touch it: a Vacation may start the day after another ends. Nothing was saved.",
+		);
+		expect(text(result)).not.toContain("..");
 		expect(queries.some((q) => q.op === "insert")).toBe(false);
 	});
 
@@ -219,14 +235,14 @@ describe("focus_create_vacation", () => {
 });
 
 describe("focus_list_vacations", () => {
-	const trips = [
+	const vacations = [
 		row({ id: "a", startDate: "2026-11-01", endDate: "2026-11-30" }),
 		row({ id: "b", startDate: "2026-12-01", endDate: "2026-12-05" }),
 		row({ id: "c", startDate: "2026-12-31", endDate: "2027-01-03" }),
 	];
 
 	it("lists every Vacation with no bounds, ordered by startDate", async () => {
-		const queries = useDb([trips]);
+		const queries = useDb([vacations]);
 		const result = body(await handleListVacations({}, agent));
 		expect(result.success).toBe(true);
 		expect(result.data.map((v: { id: string }) => v.id)).toEqual([
@@ -238,7 +254,7 @@ describe("focus_list_vacations", () => {
 	});
 
 	it("returns Vacations overlapping the range, both bounds included", async () => {
-		useDb([trips]);
+		useDb([vacations]);
 		const result = body(
 			await handleListVacations(
 				{ from: "2026-11-30", to: "2026-12-31" },
@@ -251,7 +267,7 @@ describe("focus_list_vacations", () => {
 			"c",
 		]);
 
-		useDb([trips]);
+		useDb([vacations]);
 		const narrow = body(
 			await handleListVacations(
 				{ from: "2026-12-06", to: "2026-12-30" },
@@ -262,7 +278,7 @@ describe("focus_list_vacations", () => {
 	});
 
 	it("takes a single bound", async () => {
-		useDb([trips]);
+		useDb([vacations]);
 		const result = body(
 			await handleListVacations({ from: "2026-12-31" }, agent),
 		);
@@ -276,7 +292,7 @@ describe("focus_list_vacations", () => {
 	});
 
 	it("refuses from after to", async () => {
-		const queries = useDb([trips]);
+		const queries = useDb([vacations]);
 		const result = await handleListVacations(
 			{ from: "2026-12-31", to: "2026-12-01" },
 			agent,
@@ -297,7 +313,7 @@ describe("focus_update_vacation", () => {
 	it("keeps an omitted field", async () => {
 		const queries = useDb([[row()], [row({ endDate: "2026-12-22" })]]);
 		const result = await handleUpdateVacation(
-			{ id: TRIP, endDate: "2026-12-22" },
+			{ id: VACATION_ID, endDate: "2026-12-22" },
 			agent,
 		);
 		expect(body(result).data).toEqual(shape({ endDate: "2026-12-22" }));
@@ -309,7 +325,10 @@ describe("focus_update_vacation", () => {
 
 	it("clears the title with null", async () => {
 		const queries = useDb([[row()], [row({ title: null })]]);
-		const result = await handleUpdateVacation({ id: TRIP, title: null }, agent);
+		const result = await handleUpdateVacation(
+			{ id: VACATION_ID, title: null },
+			agent,
+		);
 		expect(queries[1].values).toMatchObject({ title: null });
 		expect(body(result).data.title).toBeNull();
 	});
@@ -317,7 +336,7 @@ describe("focus_update_vacation", () => {
 	it("applies the date rule to the resulting range", async () => {
 		const queries = useDb([[row()]]);
 		const result = await handleUpdateVacation(
-			{ id: TRIP, endDate: "2026-12-09" },
+			{ id: VACATION_ID, endDate: "2026-12-09" },
 			agent,
 		);
 		expect(result.isError).toBe(true);
@@ -338,7 +357,7 @@ describe("focus_update_vacation", () => {
 			],
 		]);
 		const result = await handleUpdateVacation(
-			{ id: TRIP, endDate: "2026-12-25" },
+			{ id: VACATION_ID, endDate: "2026-12-25" },
 			agent,
 		);
 		expect(result.isError).toBe(true);
@@ -354,6 +373,14 @@ describe("focus_update_vacation", () => {
 		expect(queries.some((q) => q.op === "update")).toBe(false);
 	});
 
+	it("returns the current Vacation unchanged when no field is given, writing nothing", async () => {
+		const queries = useDb([[row()]]);
+		const result = await handleUpdateVacation({ id: VACATION_ID }, agent);
+		expect(body(result)).toEqual({ success: true, data: shape() });
+		expect(queries.map((q) => q.op)).toEqual(["select"]);
+		expect(logAction).not.toHaveBeenCalled();
+	});
+
 	it("requires an id", async () => {
 		const result = await handleUpdateVacation({ title: "x" } as never, agent);
 		expect(result.isError).toBe(true);
@@ -364,11 +391,11 @@ describe("focus_update_vacation", () => {
 describe("focus_delete_vacation", () => {
 	it("deletes one Vacation and returns its id", async () => {
 		const queries = useDb([[row()]]);
-		const result = await handleDeleteVacation({ id: TRIP }, agent);
-		expect(body(result)).toEqual({ success: true, id: TRIP });
+		const result = await handleDeleteVacation({ id: VACATION_ID }, agent);
+		expect(body(result)).toEqual({ success: true, id: VACATION_ID });
 		expect(queries).toHaveLength(1);
 		expect(queries[0].op).toBe("delete");
-		expect(queries[0].params).toContain(TRIP);
+		expect(queries[0].params).toContain(VACATION_ID);
 	});
 
 	it("reports an unknown id, or another user's, as Vacation not found", async () => {
@@ -393,12 +420,12 @@ describe("every Vacation tool is scoped to the token's user", () => {
 		["focus_list_vacations", () => handleListVacations({}, agent), [[row()]]],
 		[
 			"focus_update_vacation",
-			() => handleUpdateVacation({ id: TRIP, title: "x" }, agent),
+			() => handleUpdateVacation({ id: VACATION_ID, title: "x" }, agent),
 			[[row()], [row()]],
 		],
 		[
 			"focus_delete_vacation",
-			() => handleDeleteVacation({ id: TRIP }, agent),
+			() => handleDeleteVacation({ id: VACATION_ID }, agent),
 			[[row()]],
 		],
 	];

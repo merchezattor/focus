@@ -37,6 +37,16 @@ describe("createVacationInputSchema", () => {
 		).toBe(false);
 	});
 
+	it("takes title null as no title, like an update", () => {
+		const parsed = createVacationInputSchema.safeParse({
+			title: null,
+			startDate: "2026-12-10",
+			endDate: "2026-12-20",
+		});
+		expect(parsed.success).toBe(true);
+		expect(parsed.data?.title).toBeNull();
+	});
+
 	it("takes an optional title of 1 to 100 characters", () => {
 		const dates = { startDate: "2026-12-10", endDate: "2026-12-20" };
 		expect(

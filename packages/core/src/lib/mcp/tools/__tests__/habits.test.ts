@@ -689,7 +689,7 @@ describe("focus_list_habits", () => {
 	});
 
 	describe("the Vacation covering today", () => {
-		const trip = (startDate: string, endDate: string) => ({
+		const vacationRow = (startDate: string, endDate: string) => ({
 			id: "v1",
 			userId: USER,
 			title: "Chiang Mai",
@@ -707,7 +707,7 @@ describe("focus_list_habits", () => {
 				[],
 				[],
 				[],
-				[trip("2026-12-22", "2026-12-30")],
+				[vacationRow("2026-12-22", "2026-12-30")],
 			]);
 			const result = body(await handleListHabits({}, agent));
 			expect(result.vacation).toEqual({
@@ -725,7 +725,10 @@ describe("focus_list_habits", () => {
 				[],
 				[],
 				[],
-				[trip("2026-12-10", "2026-12-21"), trip("2026-12-23", "2026-12-25")],
+				[
+					vacationRow("2026-12-10", "2026-12-21"),
+					vacationRow("2026-12-23", "2026-12-25"),
+				],
 			]);
 			expect(body(await handleListHabits({}, agent)).vacation).toBeNull();
 		});

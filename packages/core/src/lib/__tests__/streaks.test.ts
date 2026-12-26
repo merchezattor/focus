@@ -156,13 +156,13 @@ describe("computeStreak", () => {
 
 	describe("Vacations", () => {
 		const before = run("2026-12-10", 20);
-		const trip = [{ startDate: "2026-12-11", endDate: "2026-12-15" }];
+		const vacation = [{ startDate: "2026-12-11", endDate: "2026-12-15" }];
 
 		it("skips a Vacation day without a Check-in: 20 stays 20, then continues", () => {
 			const stays = computeStreak({
 				checkIns: before,
 				freezePeriods: [],
-				vacations: trip,
+				vacations: vacation,
 				today: "2026-12-16",
 			});
 			expect(stays.streak).toBe(20);
@@ -170,7 +170,7 @@ describe("computeStreak", () => {
 			const continues = computeStreak({
 				checkIns: [...before, "2026-12-16"],
 				freezePeriods: [],
-				vacations: trip,
+				vacations: vacation,
 				today: "2026-12-16",
 			});
 			expect(continues.streak).toBe(21);
@@ -260,7 +260,7 @@ describe("computeStreak", () => {
 				freezePeriods: [],
 				today: "2026-12-16",
 			};
-			expect(computeStreak({ ...input, vacations: trip }).streak).toBe(20);
+			expect(computeStreak({ ...input, vacations: vacation }).streak).toBe(20);
 			expect(computeStreak({ ...input, vacations: [] }).streak).toBe(0);
 		});
 	});

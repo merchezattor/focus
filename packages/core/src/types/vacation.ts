@@ -17,8 +17,9 @@ const localDate = (name: string) =>
 
 const titleSchema = z.string().trim().min(1).max(100);
 
+/** `title: null` is no title, as in an update; both are stored as null. */
 export const createVacationInputSchema = z.object({
-	title: titleSchema.optional(),
+	title: titleSchema.nullable().optional(),
 	startDate: localDate("startDate"),
 	endDate: localDate("endDate"),
 });
