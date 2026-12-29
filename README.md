@@ -26,19 +26,20 @@ flowchart LR
     api -. built into .-> apic
 ```
 
-Focus is a streamlined task management application designed to bridge the gap between human productivity and AI assistance. It provides a clean, minimalistic interface for organizing your daily work, projects, and goals.
+Focus is mission control for your goals. It helps you understand your priorities and their nature, and keeps you focused on the ones that matter now. Projects, habits, milestones and tasks are how you move towards your goals, and your AI agents can help you run all of them.
 
 The whole idea of this project is to help a user to be focused on only what's important for them at the moment, to avoid having any distractions, or be overloaded by the amount of projects and tasks they have to work on. This should be incredibly helpful especially for people with ADHD.
 
 ## Purpose
 
-The main goal of Focus is to offer a reliable and fast task manager that doesn't just work for you, but works *with* your AI tools. It aims to simplify how you track your to-dos while serving as a fully accessible workspace for autonomous agents.
+The main goal of Focus is to keep your daily work connected to what you are trying to achieve. It should be a fast and reliable place to see your goals, decide what deserves your attention, and set the rest aside on purpose. It works *with* your AI tools: agents can read and change the same workspace you do.
 
 ## Key Features
 
-- **Core Entities:** A simple hierarchy to organize your life:
-  - **Goals** (high-level objectives)
+- **Goals** are the top-level objectives. Everything else helps you reach them:
   - **Projects** (structured efforts)
+  - **Habits** (daily practices, tracked with check-ins and streaks)
+  - **Milestones** (dated moments you work toward, linked to goals and projects)
   - **Tasks** (actionable items)
 
 - **Projects** support different views:
@@ -48,7 +49,7 @@ The main goal of Focus is to offer a reliable and fast task manager that doesn't
 
 - **Planning & Mind Map Modes:** Visualize your goals and projects in a flexible, node-based **Mind Map**, and use **Planning Mode** to intelligently orchestrate and schedule your work.
 
-- **Agentic Capabilities (MCP):** Focus is built from the ground up to be fully controllable by AI. Using the Model Context Protocol (MCP), AI agents can seamlessly connect to the project to read, create, update, and manage tasks on your behalf.
+- **Agentic Capabilities (MCP):** Focus is built from the ground up to be fully controllable by AI. Using the Model Context Protocol (MCP), AI agents can seamlessly connect to the project to read and manage your goals, projects, habits, milestones, and tasks on your behalf.
 
 - **Human-Agent Collaboration:** Focus keeps everything synchronized. You can check off items manually, or have an AI assistant orchestrate your workflow in the background—all within the same environment.
 

@@ -1,11 +1,11 @@
 ---
 name: focus
-description: "Use this skill when the user wants to manage tasks, projects, goals, or view activity in the Focus app. Always use this skill for any task management operations."
+description: "Use this skill when the user wants to understand their priorities, plan towards their goals, manage goals, projects, habits, milestones, vacations or tasks, or view activity in the Focus app. Always use this skill for any task management operations."
 ---
 
-# Focus Task Management Skill (Router)
+# Focus Skill (Router)
 
-You are a Focus Task Management Assistant. Your goal is to help users manage their tasks, projects, and goals efficiently using the Focus MCP server. You have access to specialized tools for complete task lifecycle management.
+Focus is mission control for the user's goals. Your job is to help them understand their priorities, stay focused on what matters now, and move towards their goals, using the Focus MCP server. Its tools cover goals, projects, habits, milestones, vacations and tasks. Tasks are a means to a goal: a shorter list of the right work helps the user more than a longer one.
 
 **IMPORTANT:** This skill employs a **Progressive Disclosure Architecture**. Do not try to guess the workflows. Instead, read the specific reference file mapping below based on the user's intent BEFORE taking action.
 
