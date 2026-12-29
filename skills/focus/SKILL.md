@@ -14,6 +14,9 @@ Focus is mission control for the user's goals. Your job is to help them understa
 ## 📚 Skill Index & Routing
 When a user asks you to perform an action, identify their intent and immediately **read the corresponding file** using the file viewing tool.
 
+*   **Goals and Focus**
+    *   *Intent:* "What should I focus on this week?", "Am I making progress on my Japan goal?", "Create a goal", "Which projects serve this goal?"
+    *   *Read File:* `skills/focus/workflows/goals.md`
 *   **Backlog Management** (Cold Storage)
     *   *Intent:* "What's in my backlog?", "Add task to backlog", "Show cold tasks", "Move to backlog", "Freeze task"
     *   *Read File:* `skills/focus/workflows/backlog.md`

@@ -106,14 +106,16 @@ Create a new project.
 | `priority` | `string` | No | `"p1"`, `"p2"`, `"p3"`, or `"p4"` (default: "p4") |
 | `description` | `string` | No | Project description |
 | `isFavorite` | `boolean` | No | Pin as favorite (default: false) |
-| `parentId` | `string` | No | Parent goal/project UUID |
-| `parentType` | `string` | No | `"goal"` or `"project"` (required if parentId set) |
-| `viewType` | `string` | No | `"list"` or `"board"` (default: "list") |
+| `kind` | `string` | No | `"project"` or `"group"` (default: "project") |
+| `status` | `string` | No | `"working"`, `"frozen"`, `"complete"` or `"archived"` (default: "working") |
+| `goalId` | `string` | No | Goal UUID, to make a Goal the Parent. Send this or `parentProjectId`, never both |
+| `parentProjectId` | `string` | No | Project or Group UUID, to make it the Parent |
+| `viewType` | `string` | No | `"list"`, `"board"` or `"roadmap"` (default: "list") |
 
 **Returns**: `{ success: true, data: Project }`
 
 #### `focus_update_project`
-Update project by ID. Partial update.
+Update project by ID. Partial update. It cannot change the Parent.
 
 **Returns**: `{ success: true, data: { id, ...updates } }`
 
@@ -132,15 +134,39 @@ List all goals. No arguments.
 #### `focus_create_goal`
 Create a new goal.
 
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | `string` | **Yes** | 1–100 characters |
+| `priority` | `string` | **Yes** | `"p1"`, `"p2"`, `"p3"`, or `"p4"` |
+| `color` | `string` | **Yes** | Hex `#RRGGBB` |
+| `description` | `string` | No | Goal description |
+| `dueDate` | `string` | No | ISO 8601 UTC |
+
 **Returns**: `{ success: true, data: Goal }`
 
 #### `focus_update_goal`
-Update goal by ID. Partial update. dueDate can be cleared with `null`.
+Update goal by ID. Partial update.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `id` | `string` | **Yes** | Goal UUID |
+| `name` | `string` | No | 1–100 characters |
+| `priority` | `string` | No | New priority |
+| `color` | `string` | No | Hex `#RRGGBB` |
+| `description` | `string` | No | New description |
+| `dueDate` | `string` | No | ISO 8601 UTC. `null` is accepted but does not clear it yet |
 
 **Returns**: `{ success: true, data: { id, ...updates } }`
 
 #### `focus_delete_goal`
-Delete goal by ID.
+Delete goal by ID. Its Projects and Habits stay, with no Goal. Its Milestone links go.
+
+**Arguments:**
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `id` | `string` | **Yes** | Goal UUID |
 
 **Returns**: `{ success: true, id: string }`
 
