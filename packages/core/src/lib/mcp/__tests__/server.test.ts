@@ -117,4 +117,14 @@ describe("the MCP server", () => {
 		expect(result.isError).toBe(true);
 		expect(JSON.stringify(result.content)).toContain("date");
 	});
+
+	it("refuses a call with more than 10,000 input elements before any handler runs", async () => {
+		const client = await connect();
+		const result = await client.callTool({
+			name: "focus_list_habits",
+			arguments: { status: Array(10_001).fill("working") },
+		});
+		expect(result.isError).toBe(true);
+		expect(JSON.stringify(result.content)).toContain("maximum of 10000");
+	});
 });
