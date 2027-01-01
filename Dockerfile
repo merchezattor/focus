@@ -6,7 +6,7 @@
 # docker-compose builds both. Keep NODE_VERSION on the latest LTS.
 # ============================================================================
 # Keep in sync with .nvmrc (CI reads that file).
-ARG NODE_VERSION=24.13.0-slim
+ARG NODE_VERSION=24.24.0-slim
 
 # ----------------------------------------------------------------------------
 # Stage 1: install workspace dependencies (with dev deps, needed to build)

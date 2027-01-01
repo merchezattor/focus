@@ -14,11 +14,19 @@ type ToolHandler = (
 	context: MCPServerContext,
 ) => Promise<MCPResponse>;
 
+// The SDK counts array elements and object keys, and sets no limit by default.
+// The largest input is focus_create_project_roadmap, which still fits well over
+// a thousand Tasks in one call.
+const MAX_TOOL_INPUT_ELEMENTS = 10_000;
+
 export function createMcpServer(context: MCPServerContext): McpServer {
-	const server = new McpServer({
-		name: "focus-mcp",
-		version: "1.0.0",
-	});
+	const server = new McpServer(
+		{
+			name: "focus-mcp",
+			version: "1.0.0",
+		},
+		{ maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
+	);
 
 	for (const tool of taskTools) {
 		server.tool(

@@ -6,6 +6,10 @@ import { type AppEnv, getAuthenticatedUser } from "../auth-context";
 
 const SESSION_TTL_MS = 30 * 60 * 1000;
 
+// The element limit in createMcpServer covers tool arguments only. This covers
+// the rest of the request, below the SDK's default of 4 MiB.
+const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
+
 interface SessionEntry {
 	transport: WebStandardStreamableHTTPServerTransport;
 	createdAt: number;
@@ -52,6 +56,7 @@ mcpRouter.post("/", async (c) => {
 
 		const transport = new WebStandardStreamableHTTPServerTransport({
 			sessionIdGenerator: () => crypto.randomUUID(),
+			maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
 			onsessioninitialized: (sid) => {
 				transports.set(sid, { transport, createdAt: Date.now() });
 			},
