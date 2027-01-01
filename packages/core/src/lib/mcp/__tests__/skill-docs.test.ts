@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { goalTools } from "../tools/goals";
 import { milestoneTools } from "../tools/milestones";
+import { projectTools } from "../tools/projects";
 import { vacationTools } from "../tools/vacations";
 
 const skillFile = (path: string) =>
@@ -130,5 +132,36 @@ describe("the Focus skill's Vacation documentation", () => {
 
 	it("lists vacation among the focus_list_actions entity types", () => {
 		expect(sectionOf("focus_list_actions")).toContain('`"vacation"`');
+	});
+});
+
+describe("the Focus skill's Goal documentation", () => {
+	it("documents every Goal tool and each of its input fields", () => {
+		for (const tool of goalTools) {
+			const section = sectionOf(tool.name);
+			expect(section, `${tool.name} has a section`).not.toBe("");
+			for (const field of Object.keys(tool.schema.shape)) {
+				expect(section, `${tool.name} documents ${field}`).toContain(
+					`\`${field}\``,
+				);
+			}
+		}
+	});
+
+	it("documents the fields that create a Project under a Goal", () => {
+		const create = projectTools.find((t) => t.name === "focus_create_project");
+		const section = sectionOf("focus_create_project");
+		for (const field of Object.keys(create?.schema.shape ?? {})) {
+			expect(section, `documents ${field}`).toContain(`\`${field}\``);
+		}
+		expect(section).not.toMatch(/`parentId`|`parentType`/);
+	});
+
+	it("routes Goals to workflows/goals.md, which names the four Goal tools", () => {
+		expect(skillFile("SKILL.md")).toContain("skills/focus/workflows/goals.md");
+		const workflow = skillFile("workflows/goals.md");
+		for (const tool of goalTools) {
+			expect(workflow, tool.name).toContain(`\`${tool.name}\``);
+		}
 	});
 });
