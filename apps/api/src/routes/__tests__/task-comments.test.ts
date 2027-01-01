@@ -81,15 +81,10 @@ describe("PATCH /api/tasks/:id with comments", () => {
 		["agent", "hermes"],
 	])("adds a comment to the owner's task for actor type %s", async (actorType, tokenName) => {
 		h.auth = { user: { id: OWNER }, actorType, tokenName };
-		// The task update reads, writes and logs first, then syncComments reads
-		// the task and its comments, of which there are none yet.
-		const queries = useDb([
-			[ownedTask],
-			[ownedTask],
-			[ownedTask],
-			[ownedTask],
-			[],
-		]);
+		// Comments alone change no field of the task, so updateTask only reads it.
+		// syncComments then reads the task and its comments, of which there are
+		// none yet.
+		const queries = useDb([[ownedTask], [ownedTask], []]);
 
 		const res = await patch({ comments });
 
@@ -105,6 +100,10 @@ describe("PATCH /api/tasks/:id with comments", () => {
 					actorType,
 				},
 			},
+		]);
+		expect(queries.filter((q) => q.table === "tasks")).toMatchObject([
+			{ op: "select" },
+			{ op: "select" },
 		]);
 		expect(queries.at(-1)).toMatchObject({
 			op: "insert",

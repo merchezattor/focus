@@ -53,6 +53,14 @@ const createTaskSchema = taskSchema
 		orderNum: z.number().optional(),
 	});
 
+// An omitted date stays undefined, which leaves the stored one alone; null clears it.
+const optionalDate = z
+	.string()
+	.datetime()
+	.nullable()
+	.optional()
+	.transform((val) => (typeof val === "string" ? new Date(val) : val));
+
 // Schema for updating a task via PUT (all fields optional, id separate)
 const taskUpdateSchema = z
 	.object({
@@ -60,35 +68,14 @@ const taskUpdateSchema = z
 		description: z.string().max(1000).optional(),
 		projectId: z.string().uuid().nullable().optional(),
 		parentId: z.string().uuid().nullable().optional(),
-		dueDate: z
-			.string()
-			.datetime()
-			.nullable()
-			.optional()
-			.transform((val: string | null | undefined) =>
-				val ? new Date(val) : null,
-			),
-		planDate: z
-			.string()
-			.datetime()
-			.nullable()
-			.optional()
-			.transform((val: string | null | undefined) =>
-				val ? new Date(val) : null,
-			),
+		dueDate: optionalDate,
+		planDate: optionalDate,
 		priority: z.enum(["p1", "p2", "p3", "p4"]).optional(),
 		status: z
 			.enum(["todo", "in_progress", "review", "done", "cold", "archived"])
 			.optional(),
 		orderNum: z.number().optional(),
-		completedAt: z
-			.string()
-			.datetime()
-			.nullable()
-			.optional()
-			.transform((val: string | null | undefined) =>
-				val ? new Date(val) : null,
-			),
+		completedAt: optionalDate,
 	})
 	.strict();
 
@@ -353,6 +340,8 @@ const patchTaskSchema = taskSchema.partial().extend({
 	status: z
 		.enum(["todo", "in_progress", "review", "done", "cold", "archived"])
 		.optional(),
+	// partial() keeps taskSchema's default, which would reset the stored order.
+	orderNum: z.number().optional(),
 	comments: z
 		.array(
 			z.object({
