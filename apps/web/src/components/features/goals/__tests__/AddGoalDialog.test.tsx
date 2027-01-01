@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+import { toast } from "sonner";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { render, screen, waitFor } from "@/test/test-utils";
 import { AddGoalDialog } from "../AddGoalDialog";
 
@@ -171,5 +174,40 @@ describe("AddGoalDialog", () => {
 		await user.click(orangeColor);
 
 		expect(orangeColor).toHaveClass("border-primary");
+	});
+
+	it("shows an error and stays open when the goal is not deleted", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => ({ ok: false, status: 404 })),
+		);
+		vi.stubGlobal(
+			"confirm",
+			vi.fn(() => true),
+		);
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		const onOpenChange = vi.fn();
+		const { user } = render(
+			<AddGoalDialog
+				open={true}
+				onOpenChange={onOpenChange}
+				goalToEdit={{
+					id: "44444444-4444-4444-8444-444444444444",
+					name: "Japan",
+					priority: "p1",
+					color: "#b8255f",
+				}}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Delete" }));
+
+		await waitFor(() =>
+			expect(toast.error).toHaveBeenCalledWith("Failed to delete goal"),
+		);
+		expect(onOpenChange).not.toHaveBeenCalled();
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
 	});
 });

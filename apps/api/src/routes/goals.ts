@@ -1,3 +1,4 @@
+import { GoalNotFoundError } from "@focus/core/habits";
 import {
 	createGoal,
 	deleteGoal,
@@ -75,6 +76,9 @@ goalsRouter.put("/", async (c) => {
 		await updateGoal(id, result.data, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		if (error instanceof GoalNotFoundError) {
+			return c.json({ error: "Goal not found" }, 404);
+		}
 		console.error("[GOALS_PUT]", error);
 		return c.json({ error: "Internal Server Error" }, 500);
 	}
@@ -92,6 +96,9 @@ goalsRouter.delete("/", async (c) => {
 		await deleteGoal(id, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		if (error instanceof GoalNotFoundError) {
+			return c.json({ error: "Goal not found" }, 404);
+		}
 		console.error("[GOALS_DELETE]", error);
 		return c.json({ error: "Internal Server Error" }, 500);
 	}

@@ -36,6 +36,7 @@ import type {
 } from "../types";
 
 import { type ActionType, type ActorType, logAction } from "./actions";
+import { GoalNotFoundError } from "./habits";
 import { type DbOrTx, replaceMilestoneLinks } from "./milestone-links";
 
 export interface ProjectStat {
@@ -438,8 +439,9 @@ export async function updateGoal(
 		const result = await getDb()
 			.update(goals)
 			.set(dbUpdates)
-			.where(eq(goals.id, id))
+			.where(and(eq(goals.id, id), eq(goals.userId, actorId)))
 			.returning({ name: goals.name });
+		if (!result[0]) throw new GoalNotFoundError();
 
 		logAction({
 			entityId: id,
@@ -448,7 +450,7 @@ export async function updateGoal(
 			actorType: actorType,
 			actionType: "update",
 			changes: updates,
-			metadata: { name: result[0]?.name, tokenName },
+			metadata: { name: result[0].name, tokenName },
 			userId: actorId,
 		});
 	}
@@ -462,8 +464,9 @@ export async function deleteGoal(
 ): Promise<void> {
 	const result = await getDb()
 		.delete(goals)
-		.where(eq(goals.id, id))
+		.where(and(eq(goals.id, id), eq(goals.userId, actorId)))
 		.returning({ name: goals.name });
+	if (!result[0]) throw new GoalNotFoundError();
 
 	logAction({
 		entityId: id,
@@ -471,7 +474,7 @@ export async function deleteGoal(
 		actorId: actorId,
 		actorType: actorType,
 		actionType: "delete",
-		metadata: { name: result[0]?.name, tokenName },
+		metadata: { name: result[0].name, tokenName },
 		userId: actorId,
 	});
 }
