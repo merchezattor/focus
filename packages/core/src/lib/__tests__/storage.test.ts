@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	addNewComments,
 	createComment,
 	createGoal,
 	createMilestone,
@@ -22,7 +23,6 @@ import {
 	readProjects,
 	readTasks,
 	searchTasks,
-	syncComments,
 	updateGoal,
 	updateMilestone,
 	updateProject,
@@ -206,6 +206,13 @@ describe("Storage Layer", () => {
 					})),
 				});
 
+				// The project both tasks sit in, which the ownership check reads first
+				mockDb.select.mockReturnValueOnce({
+					from: vi.fn(() => ({
+						where: vi.fn(() => [{ id: "proj-1" }]),
+					})),
+				});
+
 				await createTasksBulk([task1, task2], "user-123", "user", undefined);
 				expect(mockDb.insert).toHaveBeenCalled(); // once for tasks
 			});
@@ -253,9 +260,9 @@ describe("Storage Layer", () => {
 			});
 
 			it("should accept id, actorId, actorType, and tokenName", async () => {
-				mockDb.delete.mockReturnValueOnce({
-					where: vi.fn(() => ({
-						returning: vi.fn(() => [{ content: "Deleted Task" }]),
+				mockDb.select.mockReturnValueOnce({
+					from: vi.fn(() => ({
+						where: vi.fn(() => [{ title: "Deleted Task" }]),
 					})),
 				});
 
@@ -383,6 +390,18 @@ describe("Storage Layer", () => {
 				},
 				"user-123",
 			);
+			mockDb.update.mockReturnValueOnce({
+				set: vi.fn(() => ({
+					where: vi.fn(() => ({
+						returning: vi.fn(() => [{ title: "Updated title" }]),
+					})),
+				})),
+			});
+			mockDb.delete.mockReturnValueOnce({
+				where: vi.fn(() => ({
+					returning: vi.fn(() => [{ title: "Updated title" }]),
+				})),
+			});
 			await updateMilestone(
 				"550e8400-e29b-41d4-a716-446655440000",
 				{ title: "Updated title" },
@@ -504,6 +523,11 @@ describe("Storage Layer", () => {
 			});
 
 			it("should accept id, updates, actorId, actorType, and tokenName", async () => {
+				mockDb.select.mockReturnValueOnce({
+					from: vi.fn(() => ({
+						where: vi.fn(() => [{ name: "Project" }]),
+					})),
+				});
 				mockDb.update.mockReturnValueOnce({
 					set: vi.fn(() => ({
 						where: vi.fn(() => ({
@@ -671,24 +695,29 @@ describe("Storage Layer", () => {
 				expect(typeof deleteComment).toBe("function");
 			});
 
-			it("should accept commentId", async () => {
+			it("should accept taskId, commentId and actorId", async () => {
+				mockDb.select.mockReturnValueOnce({
+					from: vi.fn(() => ({
+						where: vi.fn(() => [{ title: "Test task" }]),
+					})),
+				});
 				mockDb.delete.mockReturnValueOnce({
 					where: vi.fn(() => ({
 						returning: vi.fn(() => [{ id: "comment-1" }]),
 					})),
 				});
 
-				await deleteComment("comment-1", "user-123");
+				await deleteComment("task-1", "comment-1", "user-123");
 				expect(mockDb.delete).toHaveBeenCalled();
 			});
 		});
 
-		describe("syncComments", () => {
+		describe("addNewComments", () => {
 			it("should be a function", () => {
-				expect(typeof syncComments).toBe("function");
+				expect(typeof addNewComments).toBe("function");
 			});
 
-			it("should accept taskId, newComments, actorId, actorType, and tokenName and add/delete correctly", async () => {
+			it("should accept taskId, newComments, actorId, actorType, and tokenName and add without deleting", async () => {
 				// Mock the actor's task, which the access check reads first
 				mockDb.select.mockReturnValueOnce({
 					from: vi.fn(() => ({
@@ -699,7 +728,7 @@ describe("Storage Layer", () => {
 				// Mock what's already in the DB
 				mockDb.select.mockReturnValueOnce({
 					from: vi.fn(() => ({
-						where: vi.fn(() => [{ id: "comment-delete" }]), // This one will be deleted
+						where: vi.fn(() => [{ id: "comment-kept" }]), // Not sent, and stays
 					})),
 				});
 
@@ -707,7 +736,8 @@ describe("Storage Layer", () => {
 					{ id: "comment-add", content: "New comment", postedAt: new Date() },
 				];
 
-				await syncComments(
+				mockDb.delete.mockClear();
+				await addNewComments(
 					"task-1",
 					newComments,
 					"user-123",
@@ -715,8 +745,7 @@ describe("Storage Layer", () => {
 					undefined,
 				);
 
-				// Assert delete was called for 'comment-delete'
-				expect(mockDb.delete).toHaveBeenCalled();
+				expect(mockDb.delete).not.toHaveBeenCalled();
 				// Assert insert was called for 'comment-add'
 				expect(mockDb.insert).toHaveBeenCalled();
 			});

@@ -3,6 +3,8 @@ import {
 	deleteProject,
 	getWorkingActionableProjectStats,
 	getWorkingProjectStats,
+	ProjectNotFoundError,
+	ReferenceNotFoundError,
 	readActionableProjects,
 	readProjects,
 	updateProject,
@@ -12,7 +14,15 @@ import { Hono } from "hono";
 import { type AppEnv, requireAuth } from "../auth-context";
 
 const createProjectSchema = projectSchema.omit({ id: true });
-const updateProjectSchema = projectSchema.partial().omit({ id: true });
+// partial() keeps projectSchema's defaults, which would overwrite the stored
+// values of the fields an update leaves out.
+const { kind, priority, status, viewType } = projectSchema.shape;
+const updateProjectSchema = projectSchema.partial().omit({ id: true }).extend({
+	kind: kind.removeDefault().optional(),
+	priority: priority.removeDefault().optional(),
+	status: status.removeDefault().optional(),
+	viewType: viewType.unwrap().removeDefault().optional(),
+});
 
 export const projectsRouter = new Hono<AppEnv>();
 
@@ -73,6 +83,9 @@ projectsRouter.post("/", async (c) => {
 		await createProject(newProject, user.id, actorType, tokenName);
 		return c.json({ project: newProject }, 201);
 	} catch (error) {
+		if (error instanceof ReferenceNotFoundError) {
+			return c.json({ error: error.message }, 400);
+		}
 		console.error("Failed to create project:", error);
 		return c.json({ error: "Failed to create project" }, 500);
 	}
@@ -117,6 +130,12 @@ projectsRouter.put("/", async (c) => {
 		await updateProject(id, cleanData, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		if (error instanceof ProjectNotFoundError) {
+			return c.json({ error: error.message }, 404);
+		}
+		if (error instanceof ReferenceNotFoundError) {
+			return c.json({ error: error.message }, 400);
+		}
 		console.error("Failed to update project:", error);
 		const message = error instanceof Error ? error.message : "Server error";
 		return c.json({ error: message }, 500);
@@ -135,6 +154,9 @@ projectsRouter.delete("/", async (c) => {
 		await deleteProject(id, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		if (error instanceof ProjectNotFoundError) {
+			return c.json({ error: error.message }, 404);
+		}
 		console.error("Failed to delete project:", error);
 		return c.json({ error: "Server error" }, 500);
 	}

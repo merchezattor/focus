@@ -81,15 +81,10 @@ describe("PATCH /api/tasks/:id with comments", () => {
 		["agent", "hermes"],
 	])("adds a comment to the owner's task for actor type %s", async (actorType, tokenName) => {
 		h.auth = { user: { id: OWNER }, actorType, tokenName };
-		// The task update reads, writes and logs first, then syncComments reads
-		// the task and its comments, of which there are none yet.
-		const queries = useDb([
-			[ownedTask],
-			[ownedTask],
-			[ownedTask],
-			[ownedTask],
-			[],
-		]);
+		// Comments alone change no field of the task, so updateTask only reads it.
+		// addNewComments then reads the task and its comments, of which there are
+		// none yet.
+		const queries = useDb([[ownedTask], [ownedTask], []]);
 
 		const res = await patch({ comments });
 
@@ -106,6 +101,10 @@ describe("PATCH /api/tasks/:id with comments", () => {
 				},
 			},
 		]);
+		expect(queries.filter((q) => q.table === "tasks")).toMatchObject([
+			{ op: "select" },
+			{ op: "select" },
+		]);
 		expect(queries.at(-1)).toMatchObject({
 			op: "insert",
 			table: "actions",
@@ -116,5 +115,67 @@ describe("PATCH /api/tasks/:id with comments", () => {
 				changes: { comments: "added" },
 			},
 		});
+	});
+});
+
+describe("PATCH /api/tasks/:id with a list that leaves comments out", () => {
+	it.each([
+		["an empty list", []],
+		["only the new comment", comments],
+	])("removes no comment, given %s", async (_name, sent) => {
+		h.auth = { user: { id: OWNER }, actorType: "user" };
+		const stored = [{ id: "33333333-3333-4333-8333-333333333333" }];
+		const queries = useDb([[ownedTask], [ownedTask], stored]);
+
+		const res = await patch({ comments: sent });
+
+		expect(res.status).toBe(200);
+		expect(queries.filter((q) => q.op === "delete")).toEqual([]);
+	});
+});
+
+describe("DELETE /api/tasks/:id/comments/:commentId", () => {
+	const remove = () =>
+		app.request(`/api/tasks/${TASK_ID}/comments/${COMMENT_ID}`, {
+			method: "DELETE",
+		});
+
+	it.each([
+		["user", undefined],
+		["agent", "hermes"],
+	])("removes a comment from the owner's task for actor type %s", async (actorType, tokenName) => {
+		h.auth = { user: { id: OWNER }, actorType, tokenName };
+		const queries = useDb([[ownedTask], [{ id: COMMENT_ID }]]);
+
+		const res = await remove();
+
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ success: true });
+		expect(queries.filter((q) => q.op !== "select")).toMatchObject([
+			{ op: "delete", table: "comments", params: [COMMENT_ID, TASK_ID] },
+		]);
+	});
+
+	it("answers 404 and writes nothing for a task the caller cannot reach", async () => {
+		h.auth = { user: { id: "user-other" }, actorType: "user" };
+		const queries = useDb([]);
+
+		const res = await remove();
+
+		expect(res.status).toBe(404);
+		expect(await res.json()).toEqual({ error: "Task not found" });
+		expect(queries).toMatchObject([
+			{ op: "select", table: "tasks", params: [TASK_ID, "user-other"] },
+		]);
+	});
+
+	it("answers 404 when the task has no such comment", async () => {
+		h.auth = { user: { id: OWNER }, actorType: "user" };
+		useDb([[ownedTask], []]);
+
+		const res = await remove();
+
+		expect(res.status).toBe(404);
+		expect(await res.json()).toEqual({ error: "Comment not found" });
 	});
 });

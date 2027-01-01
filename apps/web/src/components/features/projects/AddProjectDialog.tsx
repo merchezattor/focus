@@ -408,9 +408,10 @@ export function AddProjectDialog(
 									if (!confirm("Are you sure you want to delete this project?"))
 										return;
 
-									try {
-										setIsLoading(true);
-										startTransition(async () => {
+									// Caught inside: an error that leaves a transition goes to
+									// the page's error boundary.
+									startTransition(async () => {
+										try {
 											const res = await fetch(
 												`/api/projects?id=${projectToEdit.id}`,
 												{ method: "DELETE" },
@@ -420,13 +421,11 @@ export function AddProjectDialog(
 											setOpen(false);
 											router.refresh();
 											router.push("/");
-										});
-									} catch (err) {
-										toast.error("Failed to delete project");
-										console.error(err);
-									} finally {
-										setIsLoading(false);
-									}
+										} catch (err) {
+											toast.error("Failed to delete project");
+											console.error(err);
+										}
+									});
 								}}
 								disabled={isLoading || isPending}
 							>

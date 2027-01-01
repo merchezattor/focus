@@ -363,10 +363,13 @@ describe("deleting the sides of a link", () => {
 	});
 
 	it("deleting a Project deletes only its tasks and the project", async () => {
-		const queries = use([[{ id: PROJECT_A }], [], [{ name: "N3" }]]);
+		const queries = use([[{ id: PROJECT_A }], [], [], [], [{ name: "N3" }]]);
 		await deleteProject(PROJECT_A, USER);
 		expect(ops(queries)).toEqual([
 			"select projects",
+			// Other users' tasks are moved out first.
+			"update tasks",
+			"update tasks",
 			"delete tasks",
 			"delete projects",
 		]);

@@ -281,9 +281,10 @@ export function AddGoalDialog({
 									if (!confirm("Are you sure you want to delete this goal?"))
 										return;
 
-									try {
-										setIsLoading(true);
-										startTransition(async () => {
+									// Caught inside: an error that leaves a transition goes to
+									// the page's error boundary.
+									startTransition(async () => {
+										try {
 											const res = await fetch(
 												`/api/goals?id=${goalToEdit.id}`,
 												{
@@ -295,13 +296,11 @@ export function AddGoalDialog({
 											setOpen(false);
 											router.refresh();
 											router.push("/");
-										});
-									} catch (err) {
-										toast.error("Failed to delete goal");
-										console.error(err);
-									} finally {
-										setIsLoading(false);
-									}
+										} catch (err) {
+											toast.error("Failed to delete goal");
+											console.error(err);
+										}
+									});
 								}}
 								disabled={isLoading || isPending}
 							>

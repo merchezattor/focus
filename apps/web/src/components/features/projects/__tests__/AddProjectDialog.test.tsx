@@ -1,5 +1,8 @@
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGoal, createProject } from "@/test/fixtures";
 import { render } from "@/test/test-utils";
@@ -383,6 +386,42 @@ describe("AddProjectDialog - Edit Mode", () => {
 		color: "#10b981",
 		description: "Existing description",
 		viewType: "board",
+	});
+
+	it.each([
+		["Save", "Project not found"],
+		["Delete", "Failed to delete project"],
+	])("shows an error and stays open when the project is gone and %s is clicked", async (button, message) => {
+		const user = userEvent.setup();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => ({
+				ok: false,
+				status: 404,
+				json: async () => ({ error: "Project not found" }),
+			})),
+		);
+		vi.stubGlobal(
+			"confirm",
+			vi.fn(() => true),
+		);
+		const onOpenChange = vi.fn();
+		render(
+			<AddProjectDialog
+				open={true}
+				onOpenChange={onOpenChange}
+				projectToEdit={projectToEdit}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: button }));
+
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+		expect(toast.success).not.toHaveBeenCalled();
+		expect(onOpenChange).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole("heading", { name: "Edit Project" }),
+		).toBeInTheDocument();
 	});
 
 	it("shows Edit Project title when editing", () => {

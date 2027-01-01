@@ -25,7 +25,7 @@ const h = vi.hoisted(() => {
 			updateTask: vi.fn(),
 			getTaskByIdForUser: vi.fn(),
 			deleteTask: vi.fn(),
-			syncComments: vi.fn(),
+			addNewComments: vi.fn(),
 		},
 	};
 });

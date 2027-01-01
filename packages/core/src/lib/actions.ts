@@ -142,13 +142,19 @@ export async function getActions(params: {
 	return result;
 }
 
-export async function markActionsRead(ids: string[]) {
-	if (ids.length === 0) return;
+/** Marks the user's own entries among `ids` as read. Returns how many those are. */
+export async function markActionsRead(
+	ids: string[],
+	userId: string,
+): Promise<number> {
+	if (ids.length === 0) return 0;
 
-	await getDb()
+	const marked = await getDb()
 		.update(actions)
 		.set({ isRead: true })
-		.where(inArray(actions.id, ids));
+		.where(and(inArray(actions.id, ids), eq(actions.userId, userId)))
+		.returning({ id: actions.id });
+	return marked.length;
 }
 
 export async function markAllActionsRead(userId: string) {

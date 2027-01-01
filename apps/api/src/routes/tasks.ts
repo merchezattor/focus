@@ -1,16 +1,19 @@
 import {
+	addNewComments,
+	CommentNotFoundError,
 	createTask,
+	deleteComment,
 	deleteTask,
 	getTaskByIdForUser,
 	getTaskCounts,
+	ReferenceNotFoundError,
 	searchTasks,
-	syncComments,
 	type TaskFilters,
 	TaskNotFoundError,
 	updateTask,
 } from "@focus/core/storage";
 import { type Task, taskSchema } from "@focus/core/types";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { type AppEnv, requireAuth } from "../auth-context";
 
@@ -52,6 +55,14 @@ const createTaskSchema = taskSchema
 		orderNum: z.number().optional(),
 	});
 
+// An omitted date stays undefined, which leaves the stored one alone; null clears it.
+const optionalDate = z
+	.string()
+	.datetime()
+	.nullable()
+	.optional()
+	.transform((val) => (typeof val === "string" ? new Date(val) : val));
+
 // Schema for updating a task via PUT (all fields optional, id separate)
 const taskUpdateSchema = z
 	.object({
@@ -59,35 +70,14 @@ const taskUpdateSchema = z
 		description: z.string().max(1000).optional(),
 		projectId: z.string().uuid().nullable().optional(),
 		parentId: z.string().uuid().nullable().optional(),
-		dueDate: z
-			.string()
-			.datetime()
-			.nullable()
-			.optional()
-			.transform((val: string | null | undefined) =>
-				val ? new Date(val) : null,
-			),
-		planDate: z
-			.string()
-			.datetime()
-			.nullable()
-			.optional()
-			.transform((val: string | null | undefined) =>
-				val ? new Date(val) : null,
-			),
+		dueDate: optionalDate,
+		planDate: optionalDate,
 		priority: z.enum(["p1", "p2", "p3", "p4"]).optional(),
 		status: z
 			.enum(["todo", "in_progress", "review", "done", "cold", "archived"])
 			.optional(),
 		orderNum: z.number().optional(),
-		completedAt: z
-			.string()
-			.datetime()
-			.nullable()
-			.optional()
-			.transform((val: string | null | undefined) =>
-				val ? new Date(val) : null,
-			),
+		completedAt: optionalDate,
 	})
 	.strict();
 
@@ -111,6 +101,20 @@ const validActionTypes = [
 	"pending",
 ] as const;
 const validPriorities = ["p1", "p2", "p3", "p4"] as const;
+
+/** The answer for an error the caller can act on, or undefined for the rest. */
+function taskErrorResponse(c: Context, error: unknown) {
+	if (
+		error instanceof TaskNotFoundError ||
+		error instanceof CommentNotFoundError
+	) {
+		return c.json({ error: error.message }, 404);
+	}
+	if (error instanceof ReferenceNotFoundError) {
+		return c.json({ error: error.message }, 400);
+	}
+	return undefined;
+}
 
 export const tasksRouter = new Hono<AppEnv>();
 
@@ -265,6 +269,8 @@ tasksRouter.post("/", async (c) => {
 
 		return c.json({ task: newTask }, 201);
 	} catch (error) {
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
 		console.error("Failed to create task:", error);
 		return c.json({ error: "Failed to create task" }, 500);
 	}
@@ -292,6 +298,8 @@ tasksRouter.put("/", async (c) => {
 		await updateTask(id, result.data, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
 		console.error("Failed to update task:", error);
 		return c.json({ error: "Failed to update task" }, 500);
 	}
@@ -337,6 +345,8 @@ const patchTaskSchema = taskSchema.partial().extend({
 	status: z
 		.enum(["todo", "in_progress", "review", "done", "cold", "archived"])
 		.optional(),
+	// partial() keeps taskSchema's default, which would reset the stored order.
+	orderNum: z.number().optional(),
 	comments: z
 		.array(
 			z.object({
@@ -366,8 +376,10 @@ tasksRouter.patch("/:id", async (c) => {
 
 		await updateTask(id, result.data, user.id, actorType, tokenName);
 
+		// Only adds. A shorter list may just be out of date, so removing a comment
+		// has its own request: DELETE /:id/comments/:commentId.
 		if (result.data.comments) {
-			await syncComments(
+			await addNewComments(
 				id,
 				result.data.comments,
 				user.id,
@@ -379,9 +391,8 @@ tasksRouter.patch("/:id", async (c) => {
 		const updatedResponse = { ...result.data, id, updatedAt: new Date() };
 		return c.json({ task: updatedResponse });
 	} catch (error) {
-		if (error instanceof TaskNotFoundError) {
-			return c.json({ error: "Task not found" }, 404);
-		}
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
 		console.error("Failed to update task:", error);
 		return c.json({ error: "Failed to update task" }, 500);
 	}
@@ -396,7 +407,24 @@ tasksRouter.delete("/:id", async (c) => {
 		await deleteTask(id, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
 		console.error("Failed to delete task:", error);
 		return c.json({ error: "Failed to delete task" }, 500);
+	}
+});
+
+// DELETE /api/tasks/:id/comments/:commentId
+tasksRouter.delete("/:id/comments/:commentId", async (c) => {
+	try {
+		const { user } = c.get("auth");
+
+		await deleteComment(c.req.param("id"), c.req.param("commentId"), user.id);
+		return c.json({ success: true });
+	} catch (error) {
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
+		console.error("Failed to delete comment:", error);
+		return c.json({ error: "Failed to delete comment" }, 500);
 	}
 });

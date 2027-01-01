@@ -6,12 +6,17 @@ const h = vi.hoisted(() => ({ db: undefined as unknown }));
 vi.mock("../../db", () => ({ getDb: () => h.db }));
 
 import { taskTools } from "../mcp/tools/tasks";
-import { syncComments, TaskNotFoundError } from "../storage";
+import {
+	addNewComments,
+	CommentNotFoundError,
+	deleteComment,
+	TaskNotFoundError,
+} from "../storage";
 
 const OWNER = "user-owner";
 const TASK_ID = "11111111-1111-4111-8111-111111111111";
 const KEPT_ID = "22222222-2222-4222-8222-222222222222";
-const REMOVED_ID = "33333333-3333-4333-8333-333333333333";
+const UNSENT_ID = "33333333-3333-4333-8333-333333333333";
 const ADDED_ID = "44444444-4444-4444-8444-444444444444";
 
 const ownedTask = { id: TASK_ID, title: "Write the report", userId: OWNER };
@@ -35,13 +40,13 @@ beforeEach(() => {
 	h.db = undefined;
 });
 
-describe("syncComments", () => {
+describe("addNewComments", () => {
 	it("refuses a task that is not the actor's, or that does not exist, before any write", async () => {
 		// The lookup is scoped to the actor, so both cases find no row.
 		const queries = useDb([[]]);
 
 		await expect(
-			syncComments(TASK_ID, [comment(ADDED_ID)], "user-other"),
+			addNewComments(TASK_ID, [comment(ADDED_ID)], "user-other"),
 		).rejects.toBeInstanceOf(TaskNotFoundError);
 
 		expect(queries).toHaveLength(1);
@@ -57,7 +62,7 @@ describe("syncComments", () => {
 		const queries = useDb([[]]);
 
 		await expect(
-			syncComments(TASK_ID, [], "user-other"),
+			addNewComments(TASK_ID, [], "user-other"),
 		).rejects.toBeInstanceOf(TaskNotFoundError);
 
 		expect(writes(queries)).toEqual([]);
@@ -66,10 +71,10 @@ describe("syncComments", () => {
 	it.each([
 		["user", undefined],
 		["agent", "hermes"],
-	] as const)("adds and removes comments on the owner's task for actor type %s", async (actorType, tokenName) => {
-		const queries = useDb([[ownedTask], [{ id: KEPT_ID }, { id: REMOVED_ID }]]);
+	] as const)("adds the new comments and removes none for actor type %s", async (actorType, tokenName) => {
+		const queries = useDb([[ownedTask], [{ id: KEPT_ID }, { id: UNSENT_ID }]]);
 
-		await syncComments(
+		await addNewComments(
 			TASK_ID,
 			[comment(KEPT_ID), comment(ADDED_ID)],
 			OWNER,
@@ -78,7 +83,6 @@ describe("syncComments", () => {
 		);
 
 		expect(writes(queries)).toMatchObject([
-			{ op: "delete", table: "comments", params: [REMOVED_ID, OWNER] },
 			{
 				op: "insert",
 				table: "comments",
@@ -98,6 +102,47 @@ describe("syncComments", () => {
 				},
 			},
 		]);
+	});
+});
+
+describe("deleteComment", () => {
+	it("removes a comment from the owner's task, whoever wrote it", async () => {
+		const queries = useDb([[ownedTask], [{ id: KEPT_ID }]]);
+
+		await deleteComment(TASK_ID, KEPT_ID, OWNER);
+
+		expect(queries[0]).toMatchObject({
+			op: "select",
+			table: "tasks",
+			params: [TASK_ID, OWNER],
+		});
+		// No condition on the author: task_id alone keeps it to this task.
+		expect(writes(queries)).toMatchObject([
+			{
+				op: "delete",
+				table: "comments",
+				where: '("comments"."id" = $1 and "comments"."task_id" = $2)',
+				params: [KEPT_ID, TASK_ID],
+			},
+		]);
+	});
+
+	it("refuses a task the actor cannot reach before any write, even for the comment's author", async () => {
+		const queries = useDb([[]]);
+
+		await expect(
+			deleteComment(TASK_ID, KEPT_ID, "user-author"),
+		).rejects.toBeInstanceOf(TaskNotFoundError);
+
+		expect(writes(queries)).toEqual([]);
+	});
+
+	it("says so when the task has no such comment", async () => {
+		useDb([[ownedTask], []]);
+
+		await expect(deleteComment(TASK_ID, KEPT_ID, OWNER)).rejects.toBeInstanceOf(
+			CommentNotFoundError,
+		);
 	});
 });
 

@@ -14,6 +14,7 @@ import {
 	ne,
 	notInArray,
 	or,
+	type SQL,
 	sql,
 } from "drizzle-orm";
 import { getDb } from "../db";
@@ -35,7 +36,12 @@ import type {
 } from "../types";
 
 import { type ActionType, type ActorType, logAction } from "./actions";
-import { type DbOrTx, replaceMilestoneLinks } from "./milestone-links";
+import { GoalNotFoundError } from "./habits";
+import {
+	type DbOrTx,
+	MilestoneNotFoundError,
+	replaceMilestoneLinks,
+} from "./milestone-links";
 
 export interface ProjectStat {
 	projectId: string;
@@ -49,6 +55,93 @@ export interface ProjectStat {
 }
 
 type DbTask = typeof tasks.$inferSelect;
+
+/**
+ * Something a task or project points at does not exist or belongs to another
+ * user: the caller cannot tell which.
+ */
+export class ReferenceNotFoundError extends Error {
+	constructor(reference: string) {
+		super(`${reference} not found`);
+		this.name = "ReferenceNotFoundError";
+	}
+}
+
+export class ProjectNotFoundError extends Error {
+	constructor() {
+		super("Project not found");
+		this.name = "ProjectNotFoundError";
+	}
+}
+
+/**
+ * A foreign key only proves that a row exists, so look the ids up by owner too.
+ * Empty ids are skipped: clearing a reference needs no check.
+ */
+async function assertOwned(
+	table: typeof projects | typeof tasks | typeof goals,
+	reference: string,
+	ids: Array<string | null | undefined>,
+	userId: string,
+): Promise<void> {
+	const wanted = [...new Set(ids.filter((id): id is string => !!id))];
+	if (wanted.length === 0) return;
+
+	const found = await getDb()
+		.select({ id: table.id })
+		.from(table)
+		.where(and(inArray(table.id, wanted), eq(table.userId, userId)));
+	if (found.length !== wanted.length) {
+		throw new ReferenceNotFoundError(reference);
+	}
+}
+
+/**
+ * For an update that sends no fields: it writes nothing, so no matched row tells
+ * whether the item is there.
+ */
+async function isOwned(
+	table: typeof goals | typeof milestones,
+	id: string,
+	userId: string,
+): Promise<boolean> {
+	const found = await getDb()
+		.select({ id: table.id })
+		.from(table)
+		.where(and(eq(table.id, id), eq(table.userId, userId)));
+	return found.length > 0;
+}
+
+async function assertTaskReferencesOwned(
+	list: Array<Pick<Partial<Task>, "projectId" | "parentId">>,
+	userId: string,
+): Promise<void> {
+	await assertOwned(
+		projects,
+		"Project",
+		list.map((task) => task.projectId),
+		userId,
+	);
+	await assertOwned(
+		tasks,
+		"Parent task",
+		list.map((task) => task.parentId),
+		userId,
+	);
+}
+
+async function assertProjectParentOwned(
+	project: Pick<Partial<Project>, "goalId" | "parentProjectId">,
+	userId: string,
+): Promise<void> {
+	await assertOwned(goals, "Goal", [project.goalId], userId);
+	await assertOwned(
+		projects,
+		"Parent project",
+		[project.parentProjectId],
+		userId,
+	);
+}
 
 function mapDbProject(p: typeof projects.$inferSelect): Project {
 	return {
@@ -202,6 +295,8 @@ export async function createProject(
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
+	await assertProjectParentOwned(project, userId);
+
 	await getDb().insert(projects).values({
 		id: project.id,
 		name: project.name,
@@ -241,6 +336,15 @@ export async function updateProject(
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
+	const [current] = await getDb()
+		.select({
+			goalId: projects.goalId,
+			parentProjectId: projects.parentProjectId,
+		})
+		.from(projects)
+		.where(and(eq(projects.id, id), eq(projects.userId, actorId)));
+	if (!current) throw new ProjectNotFoundError();
+
 	const dbUpdates: any = {};
 	if (updates.name !== undefined) dbUpdates.name = updates.name;
 	if (updates.description !== undefined)
@@ -258,12 +362,27 @@ export async function updateProject(
 
 	if (updates.updatedAt !== undefined) dbUpdates.updatedAt = updates.updatedAt;
 
+	// The Edit Project dialog sends the Parent with every save, and a deleted
+	// parent project stays in parent_project_id, which has no foreign key. So
+	// a Parent that does not change is not looked up, or such a project could
+	// never be saved again.
+	const changed = (key: "goalId" | "parentProjectId") =>
+		updates[key] === current[key] ? null : updates[key];
+	await assertProjectParentOwned(
+		{
+			goalId: changed("goalId"),
+			parentProjectId: changed("parentProjectId"),
+		},
+		actorId,
+	);
+
 	if (Object.keys(dbUpdates).length > 0) {
 		const result = await getDb()
 			.update(projects)
 			.set(dbUpdates)
 			.where(and(eq(projects.id, id), eq(projects.userId, actorId)))
 			.returning({ name: projects.name });
+		if (!result[0]) throw new ProjectNotFoundError();
 
 		logAction({
 			entityId: id,
@@ -272,7 +391,7 @@ export async function updateProject(
 			actorType: actorType,
 			actionType: "update",
 			changes: updates,
-			metadata: { name: result[0]?.name, tokenName },
+			metadata: { name: result[0].name, tokenName },
 			userId: actorId,
 		});
 	}
@@ -348,8 +467,9 @@ export async function updateGoal(
 		const result = await getDb()
 			.update(goals)
 			.set(dbUpdates)
-			.where(eq(goals.id, id))
+			.where(and(eq(goals.id, id), eq(goals.userId, actorId)))
 			.returning({ name: goals.name });
+		if (!result[0]) throw new GoalNotFoundError();
 
 		logAction({
 			entityId: id,
@@ -358,9 +478,11 @@ export async function updateGoal(
 			actorType: actorType,
 			actionType: "update",
 			changes: updates,
-			metadata: { name: result[0]?.name, tokenName },
+			metadata: { name: result[0].name, tokenName },
 			userId: actorId,
 		});
+	} else if (!(await isOwned(goals, id, actorId))) {
+		throw new GoalNotFoundError();
 	}
 }
 
@@ -372,8 +494,9 @@ export async function deleteGoal(
 ): Promise<void> {
 	const result = await getDb()
 		.delete(goals)
-		.where(eq(goals.id, id))
+		.where(and(eq(goals.id, id), eq(goals.userId, actorId)))
 		.returning({ name: goals.name });
+	if (!result[0]) throw new GoalNotFoundError();
 
 	logAction({
 		entityId: id,
@@ -381,7 +504,7 @@ export async function deleteGoal(
 		actorId: actorId,
 		actorType: actorType,
 		actionType: "delete",
-		metadata: { name: result[0]?.name, tokenName },
+		metadata: { name: result[0].name, tokenName },
 		userId: actorId,
 	});
 }
@@ -463,7 +586,12 @@ export async function updateMilestone(
 	if (updates.updatedAt !== undefined) dbUpdates.updatedAt = updates.updatedAt;
 
 	// A links-only update still changes the Milestone, so it bumps updatedAt.
-	if (Object.keys(dbUpdates).length === 0 && !links) return;
+	if (Object.keys(dbUpdates).length === 0 && !links) {
+		if (!(await isOwned(milestones, id, actorId))) {
+			throw new MilestoneNotFoundError();
+		}
+		return;
+	}
 
 	if (dbUpdates.updatedAt === undefined) {
 		dbUpdates.updatedAt = new Date();
@@ -476,6 +604,7 @@ export async function updateMilestone(
 			.where(and(eq(milestones.id, id), eq(milestones.userId, actorId)))
 			.returning({ title: milestones.title }),
 	);
+	if (!result[0]) throw new MilestoneNotFoundError();
 
 	logAction({
 		entityId: id,
@@ -484,7 +613,7 @@ export async function updateMilestone(
 		actorType,
 		actionType: "update",
 		changes: { ...updates, ...links },
-		metadata: { title: result[0]?.title, tokenName },
+		metadata: { title: result[0].title, tokenName },
 		userId: actorId,
 	});
 }
@@ -499,6 +628,7 @@ export async function deleteMilestone(
 		.delete(milestones)
 		.where(and(eq(milestones.id, id), eq(milestones.userId, actorId)))
 		.returning({ title: milestones.title });
+	if (!result[0]) throw new MilestoneNotFoundError();
 
 	logAction({
 		entityId: id,
@@ -506,7 +636,7 @@ export async function deleteMilestone(
 		actorId,
 		actorType,
 		actionType: "delete",
-		metadata: { title: result[0]?.title, tokenName },
+		metadata: { title: result[0].title, tokenName },
 		userId: actorId,
 	});
 }
@@ -845,6 +975,8 @@ export async function createTask(
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
+	await assertTaskReferencesOwned([task], userId);
+
 	await getDb()
 		.insert(tasks)
 		.values({
@@ -889,6 +1021,16 @@ export async function createTasksBulk(
 	tokenName?: string,
 ): Promise<void> {
 	if (tasksList.length === 0) return;
+
+	// A parent made in this same call is the user's by definition.
+	const newIds = new Set(tasksList.map((task) => task.id));
+	await assertTaskReferencesOwned(
+		tasksList.map(({ projectId, parentId }) => ({
+			projectId,
+			parentId: parentId && newIds.has(parentId) ? null : parentId,
+		})),
+		userId,
+	);
 
 	const values = tasksList.map((task) => ({
 		id: task.id,
@@ -963,9 +1105,8 @@ export async function updateTask(
 		.from(tasks)
 		.where(and(eq(tasks.id, id), eq(tasks.userId, actorId)));
 
-	if (!currentTask[0]) {
-		return;
-	}
+	if (!currentTask[0]) throw new TaskNotFoundError();
+	await assertTaskReferencesOwned([updates], actorId);
 
 	// Map partial Task to partial DB Task
 	const dbUpdates: any = {};
@@ -1020,16 +1161,57 @@ export async function updateTask(
 	}
 }
 
+/**
+ * Deleting a task cascades to its subtasks, whoever owns them. This makes
+ * another user's subtask of any task that is about to go a top-level task, so
+ * that it stays. `doomed` picks the actor's tasks the caller will delete; the
+ * actor's own subtasks go with them, so theirs are searched too.
+ */
+async function detachOtherUsersSubtasks(
+	tx: DbOrTx,
+	doomed: SQL,
+	actorId: string,
+): Promise<void> {
+	await tx
+		.update(tasks)
+		.set({ parent_id: null, updated_at: new Date() })
+		.where(
+			and(
+				sql`${tasks.userId} is distinct from ${actorId}`,
+				// union, not union all: it ends even if Parents form a loop.
+				sql`${tasks.parent_id} in (
+					with recursive doomed(id) as (
+						select ${tasks.id} from ${tasks}
+						where ${doomed} and ${tasks.userId} = ${actorId}
+						union
+						select ${tasks.id} from ${tasks}
+						join doomed on ${tasks.parent_id} = doomed.id
+						where ${tasks.userId} = ${actorId}
+					)
+					select id from doomed
+				)`,
+			),
+		);
+}
+
 export async function deleteTask(
 	id: string,
 	actorId: string,
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
-	const result = await getDb()
-		.delete(tasks)
-		.where(and(eq(tasks.id, id), eq(tasks.userId, actorId)))
-		.returning({ title: tasks.title });
+	const own = and(eq(tasks.id, id), eq(tasks.userId, actorId));
+	const title = await getDb().transaction(async (tx) => {
+		const [task] = await tx
+			.select({ title: tasks.title })
+			.from(tasks)
+			.where(own);
+		if (!task) throw new TaskNotFoundError();
+
+		await detachOtherUsersSubtasks(tx, eq(tasks.id, id), actorId);
+		await tx.delete(tasks).where(own);
+		return task.title;
+	});
 
 	logAction({
 		entityId: id,
@@ -1037,7 +1219,7 @@ export async function deleteTask(
 		actorId: actorId,
 		actorType: actorType,
 		actionType: "delete",
-		metadata: { title: result[0]?.title, tokenName },
+		metadata: { title, tokenName },
 		userId: actorId,
 	});
 }
@@ -1116,44 +1298,62 @@ export async function createComment(
 		});
 }
 
-export async function deleteComment(
-	commentId: string,
-	userId: string,
-): Promise<void> {
-	await getDb()
-		.delete(comments)
-		.where(and(eq(comments.id, commentId), eq(comments.userId, userId)));
+/** The task is the actor's, and it has no comment with this id. */
+export class CommentNotFoundError extends Error {
+	constructor() {
+		super("Comment not found");
+		this.name = "CommentNotFoundError";
+	}
 }
 
-export async function syncComments(
+// A comment carries its author's user id, not the task owner's, so a query on
+// comments alone cannot tell whether the actor may act on the task.
+async function getOwnTaskTitle(
+	taskId: string,
+	actorId: string,
+): Promise<string> {
+	const [task] = await getDb()
+		.select({ title: tasks.title })
+		.from(tasks)
+		.where(and(eq(tasks.id, taskId), eq(tasks.userId, actorId)));
+	if (!task) throw new TaskNotFoundError();
+	return task.title;
+}
+
+/** The task's owner may remove any comment on it, whoever wrote the comment. */
+export async function deleteComment(
+	taskId: string,
+	commentId: string,
+	actorId: string,
+): Promise<void> {
+	await getOwnTaskTitle(taskId, actorId);
+
+	const deleted = await getDb()
+		.delete(comments)
+		.where(and(eq(comments.id, commentId), eq(comments.task_id, taskId)))
+		.returning({ id: comments.id });
+	if (!deleted.length) throw new CommentNotFoundError();
+}
+
+/**
+ * Adds the comments the task does not have yet. A stored comment missing from
+ * `newComments` stays: the sender may not have seen it. `deleteComment`
+ * removes one.
+ */
+export async function addNewComments(
 	taskId: string,
 	newComments: Comment[],
 	actorId: string,
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
-	// A comment carries its author's user id, not the task owner's, so the
-	// queries below cannot tell whether the actor may act on this task.
-	const [task] = await getDb()
-		.select({ title: tasks.title })
-		.from(tasks)
-		.where(and(eq(tasks.id, taskId), eq(tasks.userId, actorId)));
-	if (!task) throw new TaskNotFoundError();
+	const title = await getOwnTaskTitle(taskId, actorId);
 
 	const existingDbComments = await getDb()
 		.select()
 		.from(comments)
 		.where(eq(comments.task_id, taskId));
 	const existingIds = new Set(existingDbComments.map((c) => c.id));
-	const newIds = new Set(newComments.map((c) => c.id));
-
-	// Identify deletions
-	const toDelete = existingDbComments.filter((c) => !newIds.has(c.id));
-	for (const c of toDelete) {
-		await deleteComment(c.id, actorId);
-	}
-
-	// Identify additions
 	const toAdd = newComments.filter((c) => !existingIds.has(c.id));
 
 	for (const c of toAdd) {
@@ -1166,7 +1366,7 @@ export async function syncComments(
 			actorType: actorType,
 			actionType: "update",
 			changes: { comments: "added" },
-			metadata: { commentId: c.id, title: task.title, tokenName },
+			metadata: { commentId: c.id, title, tokenName },
 			userId: actorId,
 		});
 	}
@@ -1186,10 +1386,24 @@ export async function deleteProject(
 		.where(and(eq(projects.id, id), eq(projects.userId, actorId)))
 		.limit(1);
 
-	if (!project.length) return;
+	if (!project.length) throw new ProjectNotFoundError();
 
 	await getDb().transaction(async (tx) => {
-		await tx.delete(tasks).where(eq(tasks.project_id, id));
+		// A task in this project can belong to another user, and deleting the
+		// project would cascade to it: it moves to its owner's inbox instead.
+		await detachOtherUsersSubtasks(tx, eq(tasks.project_id, id), actorId);
+		await tx
+			.update(tasks)
+			.set({ project_id: null, updated_at: new Date() })
+			.where(
+				and(
+					eq(tasks.project_id, id),
+					sql`${tasks.userId} is distinct from ${actorId}`,
+				),
+			);
+		await tx
+			.delete(tasks)
+			.where(and(eq(tasks.project_id, id), eq(tasks.userId, actorId)));
 		const result = await tx
 			.delete(projects)
 			.where(and(eq(projects.id, id), eq(projects.userId, actorId)))

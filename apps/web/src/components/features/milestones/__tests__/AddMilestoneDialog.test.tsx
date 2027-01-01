@@ -1,4 +1,7 @@
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
 import { screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGoal, createMilestone, createProject } from "@/test/fixtures";
 import { render } from "@/test/test-utils";
@@ -194,5 +197,27 @@ describe("AddMilestoneDialog links", () => {
 			goalIds: ["goal-1"],
 			projectIds: ["n3"],
 		});
+	});
+
+	it("shows an error and stays open when the milestone is gone", async () => {
+		fetchMock.mockResolvedValue({ ok: false, status: 404 });
+		const onOpenChange = vi.fn();
+		const { user } = render(
+			<AddMilestoneDialog
+				open
+				onOpenChange={onOpenChange}
+				goals={goals}
+				projects={projects}
+				milestoneToEdit={saved}
+			/>,
+		);
+
+		await fillAndSubmit(user, /save changes/i);
+
+		await waitFor(() =>
+			expect(toast.error).toHaveBeenCalledWith("Failed to update milestone"),
+		);
+		expect(toast.success).not.toHaveBeenCalled();
+		expect(onOpenChange).not.toHaveBeenCalled();
 	});
 });

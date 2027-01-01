@@ -5,9 +5,13 @@ vi.mock("next-themes", () => ({
 	useTheme: () => ({ setTheme: vi.fn(), theme: "light" }),
 }));
 
-import { screen, waitFor } from "@testing-library/react";
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createProject, createTask } from "@/test/fixtures";
 import { render } from "@/test/test-utils";
 import { EditTaskDialog } from "../EditTaskDialog";
@@ -332,6 +336,83 @@ describe("EditTaskDialog", () => {
 		});
 	});
 
+	describe("A change the server refuses", () => {
+		// A task deleted elsewhere answers 404 to every write.
+		beforeEach(() => {
+			vi.mocked(toast.error).mockClear();
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => ({ ok: false, status: 404 })),
+			);
+			return () => {
+				vi.unstubAllGlobals();
+			};
+		});
+
+		it.each([
+			[/^complete$/i, "Failed to complete task"],
+			[/^backlog$/i, "Failed to move task to Backlog"],
+			[/^archive$/i, "Failed to archive task"],
+		])("shows an error and stays open when %s fails", async (name, message) => {
+			const user = userEvent.setup();
+			const onTaskUpdated = vi.fn();
+			render(
+				<EditTaskDialog
+					{...defaultProps}
+					onTaskUpdated={onTaskUpdated}
+					open={true}
+				/>,
+			);
+
+			await user.click(screen.getByRole("button", { name }));
+
+			await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+			expect(onTaskUpdated).not.toHaveBeenCalled();
+			expect(screen.getByDisplayValue("Test Task Title")).toBeInTheDocument();
+		});
+
+		it("shows an error when a changed field is not saved", async () => {
+			const user = userEvent.setup();
+			render(<EditTaskDialog {...defaultProps} open={true} />);
+
+			await user.type(screen.getByDisplayValue("Test Task Title"), "!");
+			await user.tab();
+
+			await waitFor(() =>
+				expect(toast.error).toHaveBeenCalledWith("Failed to update task"),
+			);
+		});
+
+		it("loads what the server has now", async () => {
+			const refresh = vi.fn();
+			vi.mocked(useRouter).mockReturnValue({
+				...useRouter(),
+				refresh,
+			});
+			onTestFinished(() => {
+				vi.mocked(useRouter).mockReset();
+			});
+			const user = userEvent.setup();
+			render(<EditTaskDialog {...defaultProps} open={true} />);
+
+			await user.click(screen.getByRole("button", { name: /^complete$/i }));
+
+			await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+		});
+
+		it("shows an error when the task is not deleted", async () => {
+			const user = userEvent.setup();
+			render(<EditTaskDialog {...defaultProps} open={true} />);
+
+			await user.click(screen.getByRole("button", { name: /delete task/i }));
+			await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+			await waitFor(() =>
+				expect(toast.error).toHaveBeenCalledWith("Failed to delete task"),
+			);
+		});
+	});
+
 	describe("Cancel action", () => {
 		it("can be closed by setting open to false", () => {
 			const { rerender } = render(
@@ -361,6 +442,127 @@ describe("EditTaskDialog", () => {
 	});
 
 	describe("Comments functionality", () => {
+		const stubFetch = (answer: () => Promise<unknown>) => {
+			const fetchMock = vi.fn(answer);
+			vi.stubGlobal("fetch", fetchMock);
+			onTestFinished(() => {
+				vi.unstubAllGlobals();
+			});
+			return fetchMock;
+		};
+
+		const deleteTheComment = async () => {
+			const user = userEvent.setup();
+			const row = screen.getByText("Test comment").closest(".group");
+			await user.click(within(row as HTMLElement).getByRole("button"));
+			await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+		};
+
+		it("deletes one comment with its own request", async () => {
+			const fetchMock = stubFetch(async () => ({ ok: true }));
+			const onTaskUpdated = vi.fn();
+			render(
+				<EditTaskDialog
+					{...defaultProps}
+					onTaskUpdated={onTaskUpdated}
+					open={true}
+				/>,
+			);
+
+			await deleteTheComment();
+
+			await waitFor(() => expect(onTaskUpdated).toHaveBeenCalled());
+			expect(fetchMock.mock.calls).toEqual([
+				["/api/tasks/task-123/comments/comment-1", { method: "DELETE" }],
+			]);
+			expect(screen.queryByText("Test comment")).not.toBeInTheDocument();
+		});
+
+		it.each([
+			["the server refuses", async () => ({ ok: false, status: 500 })],
+			["the network is down", async () => Promise.reject(new Error("offline"))],
+		])("shows an error and the comment again when %s", async (_name, answer) => {
+			stubFetch(answer);
+			vi.mocked(toast.error).mockClear();
+			const onTaskUpdated = vi.fn();
+			render(
+				<EditTaskDialog
+					{...defaultProps}
+					onTaskUpdated={onTaskUpdated}
+					open={true}
+				/>,
+			);
+
+			await deleteTheComment();
+
+			await waitFor(() =>
+				expect(toast.error).toHaveBeenCalledWith("Failed to delete comment"),
+			);
+			expect(screen.getByText("Test comment")).toBeInTheDocument();
+			expect(onTaskUpdated).not.toHaveBeenCalled();
+		});
+
+		it("sends only the new comment when one is added", async () => {
+			const fetchMock = stubFetch(async () => ({ ok: true }));
+			const user = userEvent.setup();
+			render(<EditTaskDialog {...defaultProps} open={true} />);
+
+			await user.type(screen.getByPlaceholderText("Comment"), "A new one");
+			await user.click(screen.getByRole("button", { name: /^comment$/i }));
+
+			await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+			const [url, init] = fetchMock.mock.calls[0] as unknown as [
+				string,
+				RequestInit,
+			];
+			expect(url).toBe("/api/tasks/task-123");
+			expect(init.method).toBe("PATCH");
+			expect(JSON.parse(init.body as string)).toEqual({
+				comments: [expect.objectContaining({ content: "A new one" })],
+			});
+		});
+
+		it.each([
+			["the server refuses", async () => ({ ok: false, status: 404 })],
+			["the network is down", async () => Promise.reject(new Error("offline"))],
+		])("shows an error and takes back only the new comment when %s", async (_name, refuse) => {
+			// The first comment is saved. The task prop still holds the old list, so
+			// going back to that list would lose it.
+			const fetchMock = stubFetch(async () =>
+				fetchMock.mock.calls.length === 1 ? { ok: true } : refuse(),
+			);
+			vi.mocked(toast.error).mockClear();
+			// The test setup gives every new comment the same id.
+			vi.mocked(crypto.randomUUID)
+				.mockReturnValueOnce("00000000-0000-4000-8000-000000000001")
+				.mockReturnValueOnce("00000000-0000-4000-8000-000000000002");
+			const user = userEvent.setup();
+			const onTaskUpdated = vi.fn();
+			render(
+				<EditTaskDialog
+					{...defaultProps}
+					onTaskUpdated={onTaskUpdated}
+					open={true}
+				/>,
+			);
+			const add = async (text: string) => {
+				await user.type(screen.getByPlaceholderText("Comment"), text);
+				await user.click(screen.getByRole("button", { name: /^comment$/i }));
+			};
+
+			await add("Saved one");
+			await waitFor(() => expect(onTaskUpdated).toHaveBeenCalledTimes(1));
+			await add("Refused one");
+
+			await waitFor(() =>
+				expect(toast.error).toHaveBeenCalledWith("Failed to add comment"),
+			);
+			expect(screen.queryByText("Refused one")).not.toBeInTheDocument();
+			expect(screen.getByText("Saved one")).toBeInTheDocument();
+			expect(screen.getByText("Test comment")).toBeInTheDocument();
+			expect(onTaskUpdated).toHaveBeenCalledTimes(1);
+		});
+
 		it("can type in comment input", async () => {
 			const user = userEvent.setup();
 			render(<EditTaskDialog {...defaultProps} open={true} />);
