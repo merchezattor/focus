@@ -1258,44 +1258,62 @@ export async function createComment(
 		});
 }
 
-export async function deleteComment(
-	commentId: string,
-	userId: string,
-): Promise<void> {
-	await getDb()
-		.delete(comments)
-		.where(and(eq(comments.id, commentId), eq(comments.userId, userId)));
+/** The task is the actor's, and it has no comment with this id. */
+export class CommentNotFoundError extends Error {
+	constructor() {
+		super("Comment not found");
+		this.name = "CommentNotFoundError";
+	}
 }
 
-export async function syncComments(
+// A comment carries its author's user id, not the task owner's, so a query on
+// comments alone cannot tell whether the actor may act on the task.
+async function getOwnTaskTitle(
+	taskId: string,
+	actorId: string,
+): Promise<string> {
+	const [task] = await getDb()
+		.select({ title: tasks.title })
+		.from(tasks)
+		.where(and(eq(tasks.id, taskId), eq(tasks.userId, actorId)));
+	if (!task) throw new TaskNotFoundError();
+	return task.title;
+}
+
+/** The task's owner may remove any comment on it, whoever wrote the comment. */
+export async function deleteComment(
+	taskId: string,
+	commentId: string,
+	actorId: string,
+): Promise<void> {
+	await getOwnTaskTitle(taskId, actorId);
+
+	const deleted = await getDb()
+		.delete(comments)
+		.where(and(eq(comments.id, commentId), eq(comments.task_id, taskId)))
+		.returning({ id: comments.id });
+	if (!deleted.length) throw new CommentNotFoundError();
+}
+
+/**
+ * Adds the comments the task does not have yet. A stored comment missing from
+ * `newComments` stays: the sender may not have seen it. `deleteComment`
+ * removes one.
+ */
+export async function addNewComments(
 	taskId: string,
 	newComments: Comment[],
 	actorId: string,
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
-	// A comment carries its author's user id, not the task owner's, so the
-	// queries below cannot tell whether the actor may act on this task.
-	const [task] = await getDb()
-		.select({ title: tasks.title })
-		.from(tasks)
-		.where(and(eq(tasks.id, taskId), eq(tasks.userId, actorId)));
-	if (!task) throw new TaskNotFoundError();
+	const title = await getOwnTaskTitle(taskId, actorId);
 
 	const existingDbComments = await getDb()
 		.select()
 		.from(comments)
 		.where(eq(comments.task_id, taskId));
 	const existingIds = new Set(existingDbComments.map((c) => c.id));
-	const newIds = new Set(newComments.map((c) => c.id));
-
-	// Identify deletions
-	const toDelete = existingDbComments.filter((c) => !newIds.has(c.id));
-	for (const c of toDelete) {
-		await deleteComment(c.id, actorId);
-	}
-
-	// Identify additions
 	const toAdd = newComments.filter((c) => !existingIds.has(c.id));
 
 	for (const c of toAdd) {
@@ -1308,7 +1326,7 @@ export async function syncComments(
 			actorType: actorType,
 			actionType: "update",
 			changes: { comments: "added" },
-			metadata: { commentId: c.id, title: task.title, tokenName },
+			metadata: { commentId: c.id, title, tokenName },
 			userId: actorId,
 		});
 	}

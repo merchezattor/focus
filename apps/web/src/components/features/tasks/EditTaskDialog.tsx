@@ -269,61 +269,46 @@ export function EditTaskDialog({
 		};
 
 		// Update local state immediately
-		const updatedComments = [...optimisticComments, newComment];
-		setOptimisticComments(updatedComments);
+		setOptimisticComments((current) => [...current, newComment]);
 		setComment("");
 
 		try {
+			// Only the new one: the list here may be older than the server's.
 			const res = await fetch(`/api/tasks/${task.id}`, {
 				method: "PATCH",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					comments: updatedComments,
-				}),
+				body: JSON.stringify({ comments: [newComment] }),
 			});
 
-			if (!res.ok) {
-				// Revert on failure
-				setOptimisticComments(task.comments || []);
-				throw new Error("Failed to add comment");
-			}
+			if (!res.ok) throw new Error("Failed to add comment");
 
 			onTaskUpdated();
 			router.refresh();
 		} catch (error) {
-			console.error("Failed to add comment:", error);
-			// Revert optimism if needed (already handled above for non-ok response)
-			setOptimisticComments(task.comments || []);
+			setOptimisticComments((current) =>
+				current.filter((c) => c.id !== newComment.id),
+			);
+			reportFailure("Failed to add comment", error);
 		}
 	};
 
 	const handleDeleteComment = async (commentId: string) => {
 		// Optimistic update
-		const previousComments = [...optimisticComments];
-		const updatedComments = optimisticComments.filter(
-			(c) => c.id !== commentId,
-		);
-		setOptimisticComments(updatedComments);
+		const previousComments = optimisticComments;
+		setOptimisticComments(previousComments.filter((c) => c.id !== commentId));
 
 		try {
-			const res = await fetch(`/api/tasks/${task.id}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					comments: updatedComments,
-				}),
+			const res = await fetch(`/api/tasks/${task.id}/comments/${commentId}`, {
+				method: "DELETE",
 			});
 
-			if (!res.ok) {
-				setOptimisticComments(previousComments);
-				throw new Error("Failed to delete comment");
-			}
+			if (!res.ok) throw new Error("Failed to delete comment");
 
 			onTaskUpdated();
 			router.refresh();
 		} catch (error) {
-			console.error("Failed to delete comment:", error);
 			setOptimisticComments(previousComments);
+			reportFailure("Failed to delete comment", error);
 		}
 	};
 

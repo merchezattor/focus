@@ -1,11 +1,13 @@
 import {
+	addNewComments,
+	CommentNotFoundError,
 	createTask,
+	deleteComment,
 	deleteTask,
 	getTaskByIdForUser,
 	getTaskCounts,
 	ReferenceNotFoundError,
 	searchTasks,
-	syncComments,
 	type TaskFilters,
 	TaskNotFoundError,
 	updateTask,
@@ -102,7 +104,10 @@ const validPriorities = ["p1", "p2", "p3", "p4"] as const;
 
 /** The answer for an error the caller can act on, or undefined for the rest. */
 function taskErrorResponse(c: Context, error: unknown) {
-	if (error instanceof TaskNotFoundError) {
+	if (
+		error instanceof TaskNotFoundError ||
+		error instanceof CommentNotFoundError
+	) {
 		return c.json({ error: error.message }, 404);
 	}
 	if (error instanceof ReferenceNotFoundError) {
@@ -371,8 +376,10 @@ tasksRouter.patch("/:id", async (c) => {
 
 		await updateTask(id, result.data, user.id, actorType, tokenName);
 
+		// Only adds. A shorter list may just be out of date, so removing a comment
+		// has its own request: DELETE /:id/comments/:commentId.
 		if (result.data.comments) {
-			await syncComments(
+			await addNewComments(
 				id,
 				result.data.comments,
 				user.id,
@@ -404,5 +411,20 @@ tasksRouter.delete("/:id", async (c) => {
 		if (taskError) return taskError;
 		console.error("Failed to delete task:", error);
 		return c.json({ error: "Failed to delete task" }, 500);
+	}
+});
+
+// DELETE /api/tasks/:id/comments/:commentId
+tasksRouter.delete("/:id/comments/:commentId", async (c) => {
+	try {
+		const { user } = c.get("auth");
+
+		await deleteComment(c.req.param("id"), c.req.param("commentId"), user.id);
+		return c.json({ success: true });
+	} catch (error) {
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
+		console.error("Failed to delete comment:", error);
+		return c.json({ error: "Failed to delete comment" }, 500);
 	}
 });
