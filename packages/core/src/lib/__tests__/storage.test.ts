@@ -260,9 +260,9 @@ describe("Storage Layer", () => {
 			});
 
 			it("should accept id, actorId, actorType, and tokenName", async () => {
-				mockDb.delete.mockReturnValueOnce({
-					where: vi.fn(() => ({
-						returning: vi.fn(() => [{ content: "Deleted Task" }]),
+				mockDb.select.mockReturnValueOnce({
+					from: vi.fn(() => ({
+						where: vi.fn(() => [{ title: "Deleted Task" }]),
 					})),
 				});
 

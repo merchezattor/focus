@@ -335,3 +335,27 @@ describe("deleteProject", () => {
 		expect(writes(queries)).toEqual([]);
 	});
 });
+
+describe("deleteTask", () => {
+	it("makes other users' subtasks top-level before the task is deleted", async () => {
+		const queries = useDb([[{ title: "Write the report" }]]);
+
+		await deleteTask(TASK_ID, "user-1");
+
+		const [subtasks, deleted] = writes(queries);
+		expect(subtasks).toMatchObject({
+			op: "update",
+			table: "tasks",
+			values: { parent_id: null },
+		});
+		expect(subtasks.where).toContain(
+			'"tasks"."user_id" is distinct from $1 and "tasks"."parent_id" in',
+		);
+		expect(subtasks.params).toEqual(["user-1", TASK_ID, "user-1", "user-1"]);
+		expect(deleted).toMatchObject({
+			op: "delete",
+			table: "tasks",
+			params: [TASK_ID, "user-1"],
+		});
+	});
+});

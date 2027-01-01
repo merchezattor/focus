@@ -1160,11 +1160,18 @@ export async function deleteTask(
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
-	const result = await getDb()
-		.delete(tasks)
-		.where(and(eq(tasks.id, id), eq(tasks.userId, actorId)))
-		.returning({ title: tasks.title });
-	if (!result[0]) throw new TaskNotFoundError();
+	const own = and(eq(tasks.id, id), eq(tasks.userId, actorId));
+	const title = await getDb().transaction(async (tx) => {
+		const [task] = await tx
+			.select({ title: tasks.title })
+			.from(tasks)
+			.where(own);
+		if (!task) throw new TaskNotFoundError();
+
+		await detachOtherUsersSubtasks(tx, eq(tasks.id, id), actorId);
+		await tx.delete(tasks).where(own);
+		return task.title;
+	});
 
 	logAction({
 		entityId: id,
@@ -1172,7 +1179,7 @@ export async function deleteTask(
 		actorId: actorId,
 		actorType: actorType,
 		actionType: "delete",
-		metadata: { title: result[0].title, tokenName },
+		metadata: { title, tokenName },
 		userId: actorId,
 	});
 }
