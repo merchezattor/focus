@@ -3,6 +3,7 @@ import {
 	deleteProject,
 	getWorkingActionableProjectStats,
 	getWorkingProjectStats,
+	ReferenceNotFoundError,
 	readActionableProjects,
 	readProjects,
 	updateProject,
@@ -73,6 +74,9 @@ projectsRouter.post("/", async (c) => {
 		await createProject(newProject, user.id, actorType, tokenName);
 		return c.json({ project: newProject }, 201);
 	} catch (error) {
+		if (error instanceof ReferenceNotFoundError) {
+			return c.json({ error: error.message }, 400);
+		}
 		console.error("Failed to create project:", error);
 		return c.json({ error: "Failed to create project" }, 500);
 	}
@@ -117,6 +121,9 @@ projectsRouter.put("/", async (c) => {
 		await updateProject(id, cleanData, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		if (error instanceof ReferenceNotFoundError) {
+			return c.json({ error: error.message }, 400);
+		}
 		console.error("Failed to update project:", error);
 		const message = error instanceof Error ? error.message : "Server error";
 		return c.json({ error: message }, 500);

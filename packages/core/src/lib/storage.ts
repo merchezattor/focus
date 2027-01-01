@@ -50,6 +50,70 @@ export interface ProjectStat {
 
 type DbTask = typeof tasks.$inferSelect;
 
+/**
+ * Something a task or project points at does not exist or belongs to another
+ * user: the caller cannot tell which.
+ */
+export class ReferenceNotFoundError extends Error {
+	constructor(reference: string) {
+		super(`${reference} not found`);
+		this.name = "ReferenceNotFoundError";
+	}
+}
+
+/**
+ * A foreign key only proves that a row exists, so look the ids up by owner too.
+ * Empty ids are skipped: clearing a reference needs no check.
+ */
+async function assertOwned(
+	table: typeof projects | typeof tasks | typeof goals,
+	reference: string,
+	ids: Array<string | null | undefined>,
+	userId: string,
+): Promise<void> {
+	const wanted = [...new Set(ids.filter((id): id is string => !!id))];
+	if (wanted.length === 0) return;
+
+	const found = await getDb()
+		.select({ id: table.id })
+		.from(table)
+		.where(and(inArray(table.id, wanted), eq(table.userId, userId)));
+	if (found.length !== wanted.length) {
+		throw new ReferenceNotFoundError(reference);
+	}
+}
+
+async function assertTaskReferencesOwned(
+	list: Array<Pick<Partial<Task>, "projectId" | "parentId">>,
+	userId: string,
+): Promise<void> {
+	await assertOwned(
+		projects,
+		"Project",
+		list.map((task) => task.projectId),
+		userId,
+	);
+	await assertOwned(
+		tasks,
+		"Parent task",
+		list.map((task) => task.parentId),
+		userId,
+	);
+}
+
+async function assertProjectParentOwned(
+	project: Pick<Partial<Project>, "goalId" | "parentProjectId">,
+	userId: string,
+): Promise<void> {
+	await assertOwned(goals, "Goal", [project.goalId], userId);
+	await assertOwned(
+		projects,
+		"Parent project",
+		[project.parentProjectId],
+		userId,
+	);
+}
+
 function mapDbProject(p: typeof projects.$inferSelect): Project {
 	return {
 		id: p.id,
@@ -202,6 +266,8 @@ export async function createProject(
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
+	await assertProjectParentOwned(project, userId);
+
 	await getDb().insert(projects).values({
 		id: project.id,
 		name: project.name,
@@ -257,6 +323,29 @@ export async function updateProject(
 	if (updates.viewType !== undefined) dbUpdates.view_type = updates.viewType;
 
 	if (updates.updatedAt !== undefined) dbUpdates.updatedAt = updates.updatedAt;
+
+	if (updates.goalId || updates.parentProjectId) {
+		const [current] = await getDb()
+			.select({
+				goalId: projects.goalId,
+				parentProjectId: projects.parentProjectId,
+			})
+			.from(projects)
+			.where(and(eq(projects.id, id), eq(projects.userId, actorId)));
+		// The Edit Project dialog sends the Parent with every save, and a deleted
+		// parent project stays in parent_project_id, which has no foreign key. So
+		// a Parent that does not change is not looked up, or such a project could
+		// never be saved again.
+		const changed = (key: "goalId" | "parentProjectId") =>
+			updates[key] === current?.[key] ? null : updates[key];
+		await assertProjectParentOwned(
+			{
+				goalId: changed("goalId"),
+				parentProjectId: changed("parentProjectId"),
+			},
+			actorId,
+		);
+	}
 
 	if (Object.keys(dbUpdates).length > 0) {
 		const result = await getDb()
@@ -845,6 +934,8 @@ export async function createTask(
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
+	await assertTaskReferencesOwned([task], userId);
+
 	await getDb()
 		.insert(tasks)
 		.values({
@@ -889,6 +980,16 @@ export async function createTasksBulk(
 	tokenName?: string,
 ): Promise<void> {
 	if (tasksList.length === 0) return;
+
+	// A parent made in this same call is the user's by definition.
+	const newIds = new Set(tasksList.map((task) => task.id));
+	await assertTaskReferencesOwned(
+		tasksList.map(({ projectId, parentId }) => ({
+			projectId,
+			parentId: parentId && newIds.has(parentId) ? null : parentId,
+		})),
+		userId,
+	);
 
 	const values = tasksList.map((task) => ({
 		id: task.id,
@@ -964,6 +1065,7 @@ export async function updateTask(
 		.where(and(eq(tasks.id, id), eq(tasks.userId, actorId)));
 
 	if (!currentTask[0]) throw new TaskNotFoundError();
+	await assertTaskReferencesOwned([updates], actorId);
 
 	// Map partial Task to partial DB Task
 	const dbUpdates: any = {};

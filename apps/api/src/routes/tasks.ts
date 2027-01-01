@@ -3,6 +3,7 @@ import {
 	deleteTask,
 	getTaskByIdForUser,
 	getTaskCounts,
+	ReferenceNotFoundError,
 	searchTasks,
 	syncComments,
 	type TaskFilters,
@@ -116,6 +117,9 @@ const validPriorities = ["p1", "p2", "p3", "p4"] as const;
 function taskErrorResponse(c: Context, error: unknown) {
 	if (error instanceof TaskNotFoundError) {
 		return c.json({ error: error.message }, 404);
+	}
+	if (error instanceof ReferenceNotFoundError) {
+		return c.json({ error: error.message }, 400);
 	}
 	return undefined;
 }
@@ -273,6 +277,8 @@ tasksRouter.post("/", async (c) => {
 
 		return c.json({ task: newTask }, 201);
 	} catch (error) {
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
 		console.error("Failed to create task:", error);
 		return c.json({ error: "Failed to create task" }, 500);
 	}

@@ -19,9 +19,14 @@ vi.mock("../../auth-context", () => ({
 vi.mock("@focus/core/db", () => ({ getDb: () => h.db }));
 
 const { tasksRouter } = await import("../tasks");
-const app = new Hono().route("/api/tasks", tasksRouter);
+const { projectsRouter } = await import("../projects");
+const app = new Hono()
+	.route("/api/tasks", tasksRouter)
+	.route("/api/projects", projectsRouter);
 
 const TASK_ID = "11111111-1111-4111-8111-111111111111";
+const OTHER_ID = "22222222-2222-4222-8222-222222222222";
+const storedTask = { id: TASK_ID, title: "Write the report", status: "todo" };
 
 const send = (method: string, path: string, body?: unknown) =>
 	app.request(path, {
@@ -60,5 +65,63 @@ describe("a task the caller cannot reach", () => {
 				params: [TASK_ID, "user-1"],
 			});
 		}
+	});
+});
+
+describe("a reference to something that is not the caller's", () => {
+	const newTask = { title: "Report", priority: "p2", projectId: null };
+	const newProject = { name: "Reports", color: "#10b981", isFavorite: false };
+
+	it.each([
+		[
+			"Project",
+			"POST",
+			"/api/tasks",
+			{ ...newTask, projectId: OTHER_ID },
+			[[]],
+		],
+		[
+			"Parent task",
+			"POST",
+			"/api/tasks",
+			{ ...newTask, parentId: OTHER_ID },
+			[[]],
+		],
+		[
+			"Project",
+			"PATCH",
+			`/api/tasks/${TASK_ID}`,
+			{ projectId: OTHER_ID },
+			[[storedTask], []],
+		],
+		[
+			"Parent task",
+			"PUT",
+			"/api/tasks",
+			{ id: TASK_ID, parentId: OTHER_ID },
+			[[storedTask], []],
+		],
+		[
+			"Goal",
+			"POST",
+			"/api/projects",
+			{ ...newProject, goalId: OTHER_ID },
+			[[]],
+		],
+		[
+			"Parent project",
+			"PUT",
+			"/api/projects",
+			{ id: TASK_ID, parentProjectId: OTHER_ID },
+			[[{ goalId: null, parentProjectId: null }], []],
+		],
+	])("answers 400 '%s not found' to %s %s and writes nothing", async (reference, method, path, body, results) => {
+		const queries = useDb(results);
+
+		const res = await send(method, path, body);
+
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({ error: `${reference} not found` });
+		expect(queries.filter((q) => q.op !== "select")).toEqual([]);
 	});
 });

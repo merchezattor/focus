@@ -206,6 +206,13 @@ describe("Storage Layer", () => {
 					})),
 				});
 
+				// The project both tasks sit in, which the ownership check reads first
+				mockDb.select.mockReturnValueOnce({
+					from: vi.fn(() => ({
+						where: vi.fn(() => [{ id: "proj-1" }]),
+					})),
+				});
+
 				await createTasksBulk([task1, task2], "user-123", "user", undefined);
 				expect(mockDb.insert).toHaveBeenCalled(); // once for tasks
 			});
