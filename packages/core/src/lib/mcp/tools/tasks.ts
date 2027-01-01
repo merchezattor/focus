@@ -10,6 +10,7 @@ import {
 	deleteTask,
 	getTaskByIdForUser,
 	searchTasksPage,
+	TaskNotFoundError,
 	updateTask,
 } from "../../storage";
 import type { MCPServerContext } from "../types";
@@ -333,6 +334,22 @@ const listInboxSchema = z.object({
 
 // --- Tool Implementations ---
 
+/** One answer for a missing task and another user's, so neither is revealed. */
+function taskNotFoundResponse() {
+	return {
+		content: [
+			{
+				type: "text",
+				text: JSON.stringify({
+					success: false,
+					error: "Task not found or access denied",
+				}),
+			},
+		],
+		isError: true,
+	};
+}
+
 async function listTasks(
 	args: unknown,
 	context: MCPServerContext,
@@ -627,6 +644,7 @@ export async function updateTaskTool(
 			],
 		};
 	} catch (error) {
+		if (error instanceof TaskNotFoundError) return taskNotFoundResponse();
 		return {
 			content: [
 				{
@@ -660,6 +678,7 @@ async function deleteTaskTool(
 			],
 		};
 	} catch (error) {
+		if (error instanceof TaskNotFoundError) return taskNotFoundResponse();
 		return {
 			content: [
 				{
@@ -683,20 +702,7 @@ async function addCommentTool(
 		const parsed = addCommentSchema.parse(args);
 
 		const task = await getTaskByIdForUser(parsed.taskId, context.user.id);
-		if (!task) {
-			return {
-				content: [
-					{
-						type: "text",
-						text: JSON.stringify({
-							success: false,
-							error: "Task not found or access denied",
-						}),
-					},
-				],
-				isError: true,
-			};
-		}
+		if (!task) return taskNotFoundResponse();
 
 		const comment = commentSchema.parse({
 			id: randomUUID(),
@@ -760,20 +766,7 @@ async function getTaskTool(
 
 		const task = await getTaskByIdForUser(parsed.id, context.user.id);
 
-		if (!task) {
-			return {
-				content: [
-					{
-						type: "text",
-						text: JSON.stringify({
-							success: false,
-							error: "Task not found or access denied",
-						}),
-					},
-				],
-				isError: true,
-			};
-		}
+		if (!task) return taskNotFoundResponse();
 
 		return {
 			content: [

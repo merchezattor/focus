@@ -5,9 +5,12 @@ vi.mock("next-themes", () => ({
 	useTheme: () => ({ setTheme: vi.fn(), theme: "light" }),
 }));
 
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { toast } from "sonner";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createProject, createTask } from "@/test/fixtures";
 import { render } from "@/test/test-utils";
 import { EditTaskDialog } from "../EditTaskDialog";
@@ -328,6 +331,66 @@ describe("EditTaskDialog", () => {
 					method: "PATCH",
 					body: JSON.stringify({ title: "Renamed" }),
 				}),
+			);
+		});
+	});
+
+	describe("A change the server refuses", () => {
+		// A task deleted elsewhere answers 404 to every write.
+		beforeEach(() => {
+			vi.mocked(toast.error).mockClear();
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => ({ ok: false, status: 404 })),
+			);
+			return () => {
+				vi.unstubAllGlobals();
+			};
+		});
+
+		it.each([
+			[/^complete$/i, "Failed to complete task"],
+			[/^backlog$/i, "Failed to move task to Backlog"],
+			[/^archive$/i, "Failed to archive task"],
+		])("shows an error and stays open when %s fails", async (name, message) => {
+			const user = userEvent.setup();
+			const onTaskUpdated = vi.fn();
+			render(
+				<EditTaskDialog
+					{...defaultProps}
+					onTaskUpdated={onTaskUpdated}
+					open={true}
+				/>,
+			);
+
+			await user.click(screen.getByRole("button", { name }));
+
+			await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+			expect(onTaskUpdated).not.toHaveBeenCalled();
+			expect(screen.getByDisplayValue("Test Task Title")).toBeInTheDocument();
+		});
+
+		it("shows an error when a changed field is not saved", async () => {
+			const user = userEvent.setup();
+			render(<EditTaskDialog {...defaultProps} open={true} />);
+
+			await user.type(screen.getByDisplayValue("Test Task Title"), "!");
+			await user.tab();
+
+			await waitFor(() =>
+				expect(toast.error).toHaveBeenCalledWith("Failed to update task"),
+			);
+		});
+
+		it("shows an error when the task is not deleted", async () => {
+			const user = userEvent.setup();
+			render(<EditTaskDialog {...defaultProps} open={true} />);
+
+			await user.click(screen.getByRole("button", { name: /delete task/i }));
+			await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+			await waitFor(() =>
+				expect(toast.error).toHaveBeenCalledWith("Failed to delete task"),
 			);
 		});
 	});

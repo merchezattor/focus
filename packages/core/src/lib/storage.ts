@@ -963,9 +963,7 @@ export async function updateTask(
 		.from(tasks)
 		.where(and(eq(tasks.id, id), eq(tasks.userId, actorId)));
 
-	if (!currentTask[0]) {
-		return;
-	}
+	if (!currentTask[0]) throw new TaskNotFoundError();
 
 	// Map partial Task to partial DB Task
 	const dbUpdates: any = {};
@@ -1030,6 +1028,7 @@ export async function deleteTask(
 		.delete(tasks)
 		.where(and(eq(tasks.id, id), eq(tasks.userId, actorId)))
 		.returning({ title: tasks.title });
+	if (!result[0]) throw new TaskNotFoundError();
 
 	logAction({
 		entityId: id,
@@ -1037,7 +1036,7 @@ export async function deleteTask(
 		actorId: actorId,
 		actorType: actorType,
 		actionType: "delete",
-		metadata: { title: result[0]?.title, tokenName },
+		metadata: { title: result[0].title, tokenName },
 		userId: actorId,
 	});
 }

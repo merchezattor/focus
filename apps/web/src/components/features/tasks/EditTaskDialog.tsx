@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
 	NO_PROJECT_VALUE,
 	normalizeSelectableProjectId,
@@ -150,6 +151,13 @@ export function EditTaskDialog({
 		}
 	}, [open, projects, task, lastLoadedTaskId]);
 
+	const reportFailure = (message: string, error: unknown) => {
+		console.error(message, error);
+		toast.error(message);
+		// The task may have been deleted elsewhere: show what the server has now.
+		router.refresh();
+	};
+
 	const saveChanges = async (
 		updates: {
 			title?: string;
@@ -247,7 +255,7 @@ export function EditTaskDialog({
 			onTaskUpdated();
 			router.refresh();
 		} catch (error) {
-			console.error("Failed to update task:", error);
+			reportFailure("Failed to update task", error);
 		}
 	};
 
@@ -331,7 +339,7 @@ export function EditTaskDialog({
 			onTaskUpdated();
 			router.refresh();
 		} catch (error) {
-			console.error("Failed to delete task:", error);
+			reportFailure("Failed to delete task", error);
 		}
 	};
 
@@ -679,7 +687,7 @@ export function EditTaskDialog({
 											onTaskUpdated();
 											router.refresh();
 										} catch (error) {
-											console.error("Failed to complete task:", error);
+											reportFailure("Failed to complete task", error);
 										}
 									}}
 								>
@@ -704,7 +712,7 @@ export function EditTaskDialog({
 											onTaskUpdated();
 											router.refresh();
 										} catch (error) {
-											console.error("Failed to send to backlog:", error);
+											reportFailure("Failed to move task to Backlog", error);
 										}
 									}}
 								>
@@ -729,7 +737,7 @@ export function EditTaskDialog({
 											onTaskUpdated();
 											router.refresh();
 										} catch (error) {
-											console.error("Failed to archive task:", error);
+											reportFailure("Failed to archive task", error);
 										}
 									}}
 								>

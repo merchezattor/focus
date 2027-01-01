@@ -10,7 +10,7 @@ import {
 	updateTask,
 } from "@focus/core/storage";
 import { type Task, taskSchema } from "@focus/core/types";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { type AppEnv, requireAuth } from "../auth-context";
 
@@ -111,6 +111,14 @@ const validActionTypes = [
 	"pending",
 ] as const;
 const validPriorities = ["p1", "p2", "p3", "p4"] as const;
+
+/** The answer for an error the caller can act on, or undefined for the rest. */
+function taskErrorResponse(c: Context, error: unknown) {
+	if (error instanceof TaskNotFoundError) {
+		return c.json({ error: error.message }, 404);
+	}
+	return undefined;
+}
 
 export const tasksRouter = new Hono<AppEnv>();
 
@@ -292,6 +300,8 @@ tasksRouter.put("/", async (c) => {
 		await updateTask(id, result.data, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
 		console.error("Failed to update task:", error);
 		return c.json({ error: "Failed to update task" }, 500);
 	}
@@ -379,9 +389,8 @@ tasksRouter.patch("/:id", async (c) => {
 		const updatedResponse = { ...result.data, id, updatedAt: new Date() };
 		return c.json({ task: updatedResponse });
 	} catch (error) {
-		if (error instanceof TaskNotFoundError) {
-			return c.json({ error: "Task not found" }, 404);
-		}
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
 		console.error("Failed to update task:", error);
 		return c.json({ error: "Failed to update task" }, 500);
 	}
@@ -396,6 +405,8 @@ tasksRouter.delete("/:id", async (c) => {
 		await deleteTask(id, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		const taskError = taskErrorResponse(c, error);
+		if (taskError) return taskError;
 		console.error("Failed to delete task:", error);
 		return c.json({ error: "Failed to delete task" }, 500);
 	}
