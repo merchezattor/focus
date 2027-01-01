@@ -142,7 +142,7 @@ export const focus_mark_actions_read: MCPToolHandler<
 
 		const { ids } = parsed.data;
 
-		await markActionsRead(ids);
+		const markedCount = await markActionsRead(ids, context.user.id);
 
 		return {
 			content: [
@@ -150,7 +150,7 @@ export const focus_mark_actions_read: MCPToolHandler<
 					type: "text" as const,
 					text: JSON.stringify({
 						success: true,
-						data: { markedCount: ids.length },
+						data: { markedCount },
 					}),
 				},
 			],
