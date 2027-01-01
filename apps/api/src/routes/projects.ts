@@ -13,7 +13,15 @@ import { Hono } from "hono";
 import { type AppEnv, requireAuth } from "../auth-context";
 
 const createProjectSchema = projectSchema.omit({ id: true });
-const updateProjectSchema = projectSchema.partial().omit({ id: true });
+// partial() keeps projectSchema's defaults, which would overwrite the stored
+// values of the fields an update leaves out.
+const { kind, priority, status, viewType } = projectSchema.shape;
+const updateProjectSchema = projectSchema.partial().omit({ id: true }).extend({
+	kind: kind.removeDefault().optional(),
+	priority: priority.removeDefault().optional(),
+	status: status.removeDefault().optional(),
+	viewType: viewType.unwrap().removeDefault().optional(),
+});
 
 export const projectsRouter = new Hono<AppEnv>();
 

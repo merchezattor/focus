@@ -16,7 +16,10 @@ vi.mock("../../auth-context", () => ({
 vi.mock("@focus/core/db", () => ({ getDb: () => h.db }));
 
 const { tasksRouter } = await import("../tasks");
-const app = new Hono().route("/api/tasks", tasksRouter);
+const { projectsRouter } = await import("../projects");
+const app = new Hono()
+	.route("/api/tasks", tasksRouter)
+	.route("/api/projects", projectsRouter);
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
@@ -66,6 +69,31 @@ describe("a partial task update", () => {
 			due_date: new Date("2026-12-31T00:00:00.000Z"),
 			plan_date: null,
 			completed_at: null,
+		});
+	});
+});
+
+describe("a partial project update", () => {
+	it("writes only the fields PUT was sent", async () => {
+		expect(
+			await writtenBy("PUT", "/api/projects", { id: ID, isFavorite: true }),
+		).toEqual({ isFavorite: true });
+	});
+
+	it("still changes the kind, priority, status and view when PUT sends them", async () => {
+		expect(
+			await writtenBy("PUT", "/api/projects", {
+				id: ID,
+				kind: "group",
+				priority: "p1",
+				status: "frozen",
+				viewType: "roadmap",
+			}),
+		).toEqual({
+			kind: "group",
+			priority: "p1",
+			status: "frozen",
+			view_type: "roadmap",
 		});
 	});
 });
