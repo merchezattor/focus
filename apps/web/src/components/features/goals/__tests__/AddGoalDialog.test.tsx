@@ -176,7 +176,10 @@ describe("AddGoalDialog", () => {
 		expect(orangeColor).toHaveClass("border-primary");
 	});
 
-	it("shows an error and stays open when the goal is not deleted", async () => {
+	it.each([
+		["Save", "Failed to update goal"],
+		["Delete", "Failed to delete goal"],
+	])("shows an error and stays open when the goal is gone and %s is clicked", async (button, message) => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () => ({ ok: false, status: 404 })),
@@ -202,11 +205,10 @@ describe("AddGoalDialog", () => {
 			/>,
 		);
 
-		await user.click(screen.getByRole("button", { name: "Delete" }));
+		await user.click(screen.getByRole("button", { name: button }));
 
-		await waitFor(() =>
-			expect(toast.error).toHaveBeenCalledWith("Failed to delete goal"),
-		);
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+		expect(toast.success).not.toHaveBeenCalled();
 		expect(onOpenChange).not.toHaveBeenCalled();
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
 	});

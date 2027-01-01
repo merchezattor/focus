@@ -9,6 +9,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createProject, createTask } from "@/test/fixtures";
@@ -382,6 +383,23 @@ describe("EditTaskDialog", () => {
 			);
 		});
 
+		it("loads what the server has now", async () => {
+			const refresh = vi.fn();
+			vi.mocked(useRouter).mockReturnValue({
+				...useRouter(),
+				refresh,
+			});
+			onTestFinished(() => {
+				vi.mocked(useRouter).mockReset();
+			});
+			const user = userEvent.setup();
+			render(<EditTaskDialog {...defaultProps} open={true} />);
+
+			await user.click(screen.getByRole("button", { name: /^complete$/i }));
+
+			await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+		});
+
 		it("shows an error when the task is not deleted", async () => {
 			const user = userEvent.setup();
 			render(<EditTaskDialog {...defaultProps} open={true} />);
@@ -502,6 +520,47 @@ describe("EditTaskDialog", () => {
 			expect(JSON.parse(init.body as string)).toEqual({
 				comments: [expect.objectContaining({ content: "A new one" })],
 			});
+		});
+
+		it.each([
+			["the server refuses", async () => ({ ok: false, status: 404 })],
+			["the network is down", async () => Promise.reject(new Error("offline"))],
+		])("shows an error and takes back only the new comment when %s", async (_name, refuse) => {
+			// The first comment is saved. The task prop still holds the old list, so
+			// going back to that list would lose it.
+			const fetchMock = stubFetch(async () =>
+				fetchMock.mock.calls.length === 1 ? { ok: true } : refuse(),
+			);
+			vi.mocked(toast.error).mockClear();
+			// The test setup gives every new comment the same id.
+			vi.mocked(crypto.randomUUID)
+				.mockReturnValueOnce("00000000-0000-4000-8000-000000000001")
+				.mockReturnValueOnce("00000000-0000-4000-8000-000000000002");
+			const user = userEvent.setup();
+			const onTaskUpdated = vi.fn();
+			render(
+				<EditTaskDialog
+					{...defaultProps}
+					onTaskUpdated={onTaskUpdated}
+					open={true}
+				/>,
+			);
+			const add = async (text: string) => {
+				await user.type(screen.getByPlaceholderText("Comment"), text);
+				await user.click(screen.getByRole("button", { name: /^comment$/i }));
+			};
+
+			await add("Saved one");
+			await waitFor(() => expect(onTaskUpdated).toHaveBeenCalledTimes(1));
+			await add("Refused one");
+
+			await waitFor(() =>
+				expect(toast.error).toHaveBeenCalledWith("Failed to add comment"),
+			);
+			expect(screen.queryByText("Refused one")).not.toBeInTheDocument();
+			expect(screen.getByText("Saved one")).toBeInTheDocument();
+			expect(screen.getByText("Test comment")).toBeInTheDocument();
+			expect(onTaskUpdated).toHaveBeenCalledTimes(1);
 		});
 
 		it("can type in comment input", async () => {
