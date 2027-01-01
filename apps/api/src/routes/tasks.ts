@@ -6,6 +6,7 @@ import {
 	searchTasks,
 	syncComments,
 	type TaskFilters,
+	TaskNotFoundError,
 	updateTask,
 } from "@focus/core/storage";
 import { type Task, taskSchema } from "@focus/core/types";
@@ -378,6 +379,9 @@ tasksRouter.patch("/:id", async (c) => {
 		const updatedResponse = { ...result.data, id, updatedAt: new Date() };
 		return c.json({ task: updatedResponse });
 	} catch (error) {
+		if (error instanceof TaskNotFoundError) {
+			return c.json({ error: "Task not found" }, 404);
+		}
 		console.error("Failed to update task:", error);
 		return c.json({ error: "Failed to update task" }, 500);
 	}

@@ -689,17 +689,17 @@ describe("Storage Layer", () => {
 			});
 
 			it("should accept taskId, newComments, actorId, actorType, and tokenName and add/delete correctly", async () => {
+				// Mock the actor's task, which the access check reads first
+				mockDb.select.mockReturnValueOnce({
+					from: vi.fn(() => ({
+						where: vi.fn(() => [{ title: "Test task" }]),
+					})),
+				});
+
 				// Mock what's already in the DB
 				mockDb.select.mockReturnValueOnce({
 					from: vi.fn(() => ({
 						where: vi.fn(() => [{ id: "comment-delete" }]), // This one will be deleted
-					})),
-				});
-
-				// Mock getting task for the logAction
-				mockDb.select.mockReturnValueOnce({
-					from: vi.fn(() => ({
-						where: vi.fn(() => [{ title: "Test task" }]),
 					})),
 				});
 

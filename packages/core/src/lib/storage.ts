@@ -513,6 +513,14 @@ export async function deleteMilestone(
 
 // --- Tasks ---
 
+/** The task does not exist or belongs to another user: the caller cannot tell which. */
+export class TaskNotFoundError extends Error {
+	constructor() {
+		super("Task not found");
+		this.name = "TaskNotFoundError";
+	}
+}
+
 export async function getTaskById(id: string): Promise<Task | undefined> {
 	const result = await getDb().select().from(tasks).where(eq(tasks.id, id));
 
@@ -1124,6 +1132,14 @@ export async function syncComments(
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
+	// A comment carries its author's user id, not the task owner's, so the
+	// queries below cannot tell whether the actor may act on this task.
+	const [task] = await getDb()
+		.select({ title: tasks.title })
+		.from(tasks)
+		.where(and(eq(tasks.id, taskId), eq(tasks.userId, actorId)));
+	if (!task) throw new TaskNotFoundError();
+
 	const existingDbComments = await getDb()
 		.select()
 		.from(comments)
@@ -1140,24 +1156,19 @@ export async function syncComments(
 	// Identify additions
 	const toAdd = newComments.filter((c) => !existingIds.has(c.id));
 
-	if (toAdd.length > 0) {
-		const task = await getTaskById(taskId);
-		const taskTitle = task?.title;
+	for (const c of toAdd) {
+		await createComment(taskId, c, actorId, actorType);
 
-		for (const c of toAdd) {
-			await createComment(taskId, c, actorId, actorType);
-
-			logAction({
-				entityId: taskId,
-				entityType: "task",
-				actorId: actorId,
-				actorType: actorType,
-				actionType: "update",
-				changes: { comments: "added" },
-				metadata: { commentId: c.id, title: taskTitle, tokenName },
-				userId: actorId,
-			});
-		}
+		logAction({
+			entityId: taskId,
+			entityType: "task",
+			actorId: actorId,
+			actorType: actorType,
+			actionType: "update",
+			changes: { comments: "added" },
+			metadata: { commentId: c.id, title: task.title, tokenName },
+			userId: actorId,
+		});
 	}
 }
 
