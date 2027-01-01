@@ -3,6 +3,7 @@ import {
 	deleteProject,
 	getWorkingActionableProjectStats,
 	getWorkingProjectStats,
+	ProjectNotFoundError,
 	ReferenceNotFoundError,
 	readActionableProjects,
 	readProjects,
@@ -129,6 +130,9 @@ projectsRouter.put("/", async (c) => {
 		await updateProject(id, cleanData, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		if (error instanceof ProjectNotFoundError) {
+			return c.json({ error: error.message }, 404);
+		}
 		if (error instanceof ReferenceNotFoundError) {
 			return c.json({ error: error.message }, 400);
 		}
@@ -150,6 +154,9 @@ projectsRouter.delete("/", async (c) => {
 		await deleteProject(id, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		if (error instanceof ProjectNotFoundError) {
+			return c.json({ error: error.message }, 404);
+		}
 		console.error("Failed to delete project:", error);
 		return c.json({ error: "Server error" }, 500);
 	}

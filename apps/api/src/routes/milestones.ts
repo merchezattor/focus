@@ -34,7 +34,7 @@ function parseLinks(
 	return { ok: true, links: sent ? result.data : undefined };
 }
 
-function linkErrorResponse(c: Context, error: unknown) {
+function notFoundResponse(c: Context, error: unknown) {
 	if (
 		error instanceof MilestoneLinkTargetNotFoundError ||
 		error instanceof MilestoneNotFoundError
@@ -141,8 +141,8 @@ milestonesRouter.post("/", async (c) => {
 		await createMilestone(newMilestone, user.id, actorType, tokenName, links);
 		return c.json({ milestone: { ...newMilestone, ...links } }, 201);
 	} catch (error) {
-		const linkError = linkErrorResponse(c, error);
-		if (linkError) return linkError;
+		const notFound = notFoundResponse(c, error);
+		if (notFound) return notFound;
 		console.error("Failed to create milestone:", error);
 		return c.json({ error: "Failed to create milestone" }, 500);
 	}
@@ -184,8 +184,8 @@ milestonesRouter.put("/", async (c) => {
 		);
 		return c.json({ success: true });
 	} catch (error) {
-		const linkError = linkErrorResponse(c, error);
-		if (linkError) return linkError;
+		const notFound = notFoundResponse(c, error);
+		if (notFound) return notFound;
 		console.error("Failed to update milestone:", error);
 		return c.json({ error: "Failed to update milestone" }, 500);
 	}
@@ -203,6 +203,8 @@ milestonesRouter.delete("/", async (c) => {
 		await deleteMilestone(id, user.id, actorType, tokenName);
 		return c.json({ success: true });
 	} catch (error) {
+		const notFound = notFoundResponse(c, error);
+		if (notFound) return notFound;
 		console.error("Failed to delete milestone:", error);
 		return c.json({ error: "Failed to delete milestone" }, 500);
 	}

@@ -37,7 +37,11 @@ import type {
 
 import { type ActionType, type ActorType, logAction } from "./actions";
 import { GoalNotFoundError } from "./habits";
-import { type DbOrTx, replaceMilestoneLinks } from "./milestone-links";
+import {
+	type DbOrTx,
+	MilestoneNotFoundError,
+	replaceMilestoneLinks,
+} from "./milestone-links";
 
 export interface ProjectStat {
 	projectId: string;
@@ -63,6 +67,13 @@ export class ReferenceNotFoundError extends Error {
 	}
 }
 
+export class ProjectNotFoundError extends Error {
+	constructor() {
+		super("Project not found");
+		this.name = "ProjectNotFoundError";
+	}
+}
+
 /**
  * A foreign key only proves that a row exists, so look the ids up by owner too.
  * Empty ids are skipped: clearing a reference needs no check.
@@ -83,6 +94,22 @@ async function assertOwned(
 	if (found.length !== wanted.length) {
 		throw new ReferenceNotFoundError(reference);
 	}
+}
+
+/**
+ * For an update that sends no fields: it writes nothing, so no matched row tells
+ * whether the item is there.
+ */
+async function isOwned(
+	table: typeof goals | typeof milestones,
+	id: string,
+	userId: string,
+): Promise<boolean> {
+	const found = await getDb()
+		.select({ id: table.id })
+		.from(table)
+		.where(and(eq(table.id, id), eq(table.userId, userId)));
+	return found.length > 0;
 }
 
 async function assertTaskReferencesOwned(
@@ -309,6 +336,15 @@ export async function updateProject(
 	actorType: ActorType = "user",
 	tokenName?: string,
 ): Promise<void> {
+	const [current] = await getDb()
+		.select({
+			goalId: projects.goalId,
+			parentProjectId: projects.parentProjectId,
+		})
+		.from(projects)
+		.where(and(eq(projects.id, id), eq(projects.userId, actorId)));
+	if (!current) throw new ProjectNotFoundError();
+
 	const dbUpdates: any = {};
 	if (updates.name !== undefined) dbUpdates.name = updates.name;
 	if (updates.description !== undefined)
@@ -326,28 +362,19 @@ export async function updateProject(
 
 	if (updates.updatedAt !== undefined) dbUpdates.updatedAt = updates.updatedAt;
 
-	if (updates.goalId || updates.parentProjectId) {
-		const [current] = await getDb()
-			.select({
-				goalId: projects.goalId,
-				parentProjectId: projects.parentProjectId,
-			})
-			.from(projects)
-			.where(and(eq(projects.id, id), eq(projects.userId, actorId)));
-		// The Edit Project dialog sends the Parent with every save, and a deleted
-		// parent project stays in parent_project_id, which has no foreign key. So
-		// a Parent that does not change is not looked up, or such a project could
-		// never be saved again.
-		const changed = (key: "goalId" | "parentProjectId") =>
-			updates[key] === current?.[key] ? null : updates[key];
-		await assertProjectParentOwned(
-			{
-				goalId: changed("goalId"),
-				parentProjectId: changed("parentProjectId"),
-			},
-			actorId,
-		);
-	}
+	// The Edit Project dialog sends the Parent with every save, and a deleted
+	// parent project stays in parent_project_id, which has no foreign key. So
+	// a Parent that does not change is not looked up, or such a project could
+	// never be saved again.
+	const changed = (key: "goalId" | "parentProjectId") =>
+		updates[key] === current[key] ? null : updates[key];
+	await assertProjectParentOwned(
+		{
+			goalId: changed("goalId"),
+			parentProjectId: changed("parentProjectId"),
+		},
+		actorId,
+	);
 
 	if (Object.keys(dbUpdates).length > 0) {
 		const result = await getDb()
@@ -355,6 +382,7 @@ export async function updateProject(
 			.set(dbUpdates)
 			.where(and(eq(projects.id, id), eq(projects.userId, actorId)))
 			.returning({ name: projects.name });
+		if (!result[0]) throw new ProjectNotFoundError();
 
 		logAction({
 			entityId: id,
@@ -363,7 +391,7 @@ export async function updateProject(
 			actorType: actorType,
 			actionType: "update",
 			changes: updates,
-			metadata: { name: result[0]?.name, tokenName },
+			metadata: { name: result[0].name, tokenName },
 			userId: actorId,
 		});
 	}
@@ -453,6 +481,8 @@ export async function updateGoal(
 			metadata: { name: result[0].name, tokenName },
 			userId: actorId,
 		});
+	} else if (!(await isOwned(goals, id, actorId))) {
+		throw new GoalNotFoundError();
 	}
 }
 
@@ -556,7 +586,12 @@ export async function updateMilestone(
 	if (updates.updatedAt !== undefined) dbUpdates.updatedAt = updates.updatedAt;
 
 	// A links-only update still changes the Milestone, so it bumps updatedAt.
-	if (Object.keys(dbUpdates).length === 0 && !links) return;
+	if (Object.keys(dbUpdates).length === 0 && !links) {
+		if (!(await isOwned(milestones, id, actorId))) {
+			throw new MilestoneNotFoundError();
+		}
+		return;
+	}
 
 	if (dbUpdates.updatedAt === undefined) {
 		dbUpdates.updatedAt = new Date();
@@ -569,6 +604,7 @@ export async function updateMilestone(
 			.where(and(eq(milestones.id, id), eq(milestones.userId, actorId)))
 			.returning({ title: milestones.title }),
 	);
+	if (!result[0]) throw new MilestoneNotFoundError();
 
 	logAction({
 		entityId: id,
@@ -577,7 +613,7 @@ export async function updateMilestone(
 		actorType,
 		actionType: "update",
 		changes: { ...updates, ...links },
-		metadata: { title: result[0]?.title, tokenName },
+		metadata: { title: result[0].title, tokenName },
 		userId: actorId,
 	});
 }
@@ -592,6 +628,7 @@ export async function deleteMilestone(
 		.delete(milestones)
 		.where(and(eq(milestones.id, id), eq(milestones.userId, actorId)))
 		.returning({ title: milestones.title });
+	if (!result[0]) throw new MilestoneNotFoundError();
 
 	logAction({
 		entityId: id,
@@ -599,7 +636,7 @@ export async function deleteMilestone(
 		actorId,
 		actorType,
 		actionType: "delete",
-		metadata: { title: result[0]?.title, tokenName },
+		metadata: { title: result[0].title, tokenName },
 		userId: actorId,
 	});
 }
@@ -1349,7 +1386,7 @@ export async function deleteProject(
 		.where(and(eq(projects.id, id), eq(projects.userId, actorId)))
 		.limit(1);
 
-	if (!project.length) return;
+	if (!project.length) throw new ProjectNotFoundError();
 
 	await getDb().transaction(async (tx) => {
 		// A task in this project can belong to another user, and deleting the

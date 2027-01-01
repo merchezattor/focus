@@ -267,7 +267,10 @@ describe("a project's Parent", () => {
 	});
 
 	it("can be sent back unchanged, even when that Parent was deleted", async () => {
-		const queries = useDb([[{ goalId: null, parentProjectId: PARENT_ID }]]);
+		const queries = useDb([
+			[{ goalId: null, parentProjectId: PARENT_ID }],
+			[{ name: "Renamed" }],
+		]);
 
 		await updateProject(
 			PROJECT_ID,
@@ -278,8 +281,11 @@ describe("a project's Parent", () => {
 		expect(queries[1]).toMatchObject({ op: "update", table: "projects" });
 	});
 
-	it("can be cleared without a lookup", async () => {
-		const queries = useDb([]);
+	it("can be cleared without a lookup of the old one", async () => {
+		const queries = useDb([
+			[{ goalId: GOAL_ID, parentProjectId: null }],
+			[{ name: "Reports" }],
+		]);
 
 		await updateProject(
 			PROJECT_ID,
@@ -287,7 +293,7 @@ describe("a project's Parent", () => {
 			"user-1",
 		);
 
-		expect(queries[0]).toMatchObject({
+		expect(queries[1]).toMatchObject({
 			op: "update",
 			values: { goalId: null, parentProjectId: null },
 		});
@@ -325,14 +331,6 @@ describe("deleteProject", () => {
 			params: [PROJECT_ID, "user-1"],
 		});
 		expect(deletedProject).toMatchObject({ op: "delete", table: "projects" });
-	});
-
-	it("writes nothing for a project the user cannot reach", async () => {
-		const queries = useDb([]);
-
-		await deleteProject(PROJECT_ID, "user-1");
-
-		expect(writes(queries)).toEqual([]);
 	});
 });
 

@@ -390,6 +390,18 @@ describe("Storage Layer", () => {
 				},
 				"user-123",
 			);
+			mockDb.update.mockReturnValueOnce({
+				set: vi.fn(() => ({
+					where: vi.fn(() => ({
+						returning: vi.fn(() => [{ title: "Updated title" }]),
+					})),
+				})),
+			});
+			mockDb.delete.mockReturnValueOnce({
+				where: vi.fn(() => ({
+					returning: vi.fn(() => [{ title: "Updated title" }]),
+				})),
+			});
 			await updateMilestone(
 				"550e8400-e29b-41d4-a716-446655440000",
 				{ title: "Updated title" },
@@ -511,6 +523,11 @@ describe("Storage Layer", () => {
 			});
 
 			it("should accept id, updates, actorId, actorType, and tokenName", async () => {
+				mockDb.select.mockReturnValueOnce({
+					from: vi.fn(() => ({
+						where: vi.fn(() => [{ name: "Project" }]),
+					})),
+				});
 				mockDb.update.mockReturnValueOnce({
 					set: vi.fn(() => ({
 						where: vi.fn(() => ({
