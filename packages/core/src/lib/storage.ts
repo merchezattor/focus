@@ -14,6 +14,7 @@ import {
 	ne,
 	notInArray,
 	or,
+	type SQL,
 	sql,
 } from "drizzle-orm";
 import { getDb } from "../db";
@@ -1120,6 +1121,39 @@ export async function updateTask(
 	}
 }
 
+/**
+ * Deleting a task cascades to its subtasks, whoever owns them. This makes
+ * another user's subtask of any task that is about to go a top-level task, so
+ * that it stays. `doomed` picks the actor's tasks the caller will delete; the
+ * actor's own subtasks go with them, so theirs are searched too.
+ */
+async function detachOtherUsersSubtasks(
+	tx: DbOrTx,
+	doomed: SQL,
+	actorId: string,
+): Promise<void> {
+	await tx
+		.update(tasks)
+		.set({ parent_id: null, updated_at: new Date() })
+		.where(
+			and(
+				sql`${tasks.userId} is distinct from ${actorId}`,
+				// union, not union all: it ends even if Parents form a loop.
+				sql`${tasks.parent_id} in (
+					with recursive doomed(id) as (
+						select ${tasks.id} from ${tasks}
+						where ${doomed} and ${tasks.userId} = ${actorId}
+						union
+						select ${tasks.id} from ${tasks}
+						join doomed on ${tasks.parent_id} = doomed.id
+						where ${tasks.userId} = ${actorId}
+					)
+					select id from doomed
+				)`,
+			),
+		);
+}
+
 export async function deleteTask(
 	id: string,
 	actorId: string,
@@ -1290,7 +1324,21 @@ export async function deleteProject(
 	if (!project.length) return;
 
 	await getDb().transaction(async (tx) => {
-		await tx.delete(tasks).where(eq(tasks.project_id, id));
+		// A task in this project can belong to another user, and deleting the
+		// project would cascade to it: it moves to its owner's inbox instead.
+		await detachOtherUsersSubtasks(tx, eq(tasks.project_id, id), actorId);
+		await tx
+			.update(tasks)
+			.set({ project_id: null, updated_at: new Date() })
+			.where(
+				and(
+					eq(tasks.project_id, id),
+					sql`${tasks.userId} is distinct from ${actorId}`,
+				),
+			);
+		await tx
+			.delete(tasks)
+			.where(and(eq(tasks.project_id, id), eq(tasks.userId, actorId)));
 		const result = await tx
 			.delete(projects)
 			.where(and(eq(projects.id, id), eq(projects.userId, actorId)))

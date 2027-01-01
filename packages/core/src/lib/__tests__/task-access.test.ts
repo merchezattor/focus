@@ -12,6 +12,7 @@ import {
 	createProject,
 	createTask,
 	createTasksBulk,
+	deleteProject,
 	deleteTask,
 	TaskNotFoundError,
 	updateProject,
@@ -290,5 +291,47 @@ describe("a project's Parent", () => {
 			op: "update",
 			values: { goalId: null, parentProjectId: null },
 		});
+	});
+});
+
+describe("deleteProject", () => {
+	it("moves other users' tasks out of the project and deletes only the user's own", async () => {
+		const queries = useDb([[{ id: PROJECT_ID }]]);
+
+		await deleteProject(PROJECT_ID, "user-1");
+
+		const [subtasks, others, own, deletedProject] = writes(queries);
+		// Deleting a task cascades to its subtasks, so theirs are detached first.
+		expect(subtasks).toMatchObject({
+			op: "update",
+			table: "tasks",
+			values: { parent_id: null },
+		});
+		expect(subtasks.where).toContain(
+			'"tasks"."user_id" is distinct from $1 and "tasks"."parent_id" in',
+		);
+		expect(others).toMatchObject({
+			op: "update",
+			table: "tasks",
+			values: { project_id: null },
+			where:
+				'("tasks"."project_id" = $1 and "tasks"."user_id" is distinct from $2)',
+			params: [PROJECT_ID, "user-1"],
+		});
+		expect(own).toMatchObject({
+			op: "delete",
+			table: "tasks",
+			where: '("tasks"."project_id" = $1 and "tasks"."user_id" = $2)',
+			params: [PROJECT_ID, "user-1"],
+		});
+		expect(deletedProject).toMatchObject({ op: "delete", table: "projects" });
+	});
+
+	it("writes nothing for a project the user cannot reach", async () => {
+		const queries = useDb([]);
+
+		await deleteProject(PROJECT_ID, "user-1");
+
+		expect(writes(queries)).toEqual([]);
 	});
 });
